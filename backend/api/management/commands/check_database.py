@@ -1,11 +1,19 @@
 from django.core.management.base import BaseCommand, CommandError
 from pymysql import MySQLError
 
+from common.database_inventory import missing_objects
 from common.db import database_connection
 
 
 class Command(BaseCommand):
     help = "使用只读原生 SQL 检查 MySQL 连接和数据库对象数量，不修改数据库。"
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--strict",
+            action="store_true",
+            help="同时检查触发器名称；需使用具有相应元数据查看权限的管理连接。",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -32,6 +40,7 @@ class Command(BaseCommand):
                     [database],
                 )
                 triggers = cursor.fetchone()[0]
+                missing = missing_objects(cursor, database, strict=options["strict"])
         except MySQLError as exc:
             number = exc.args[0] if exc.args and type(exc.args[0]) is int else None
             reasons = {
@@ -64,3 +73,21 @@ class Command(BaseCommand):
             )
         if charset != "utf8mb4" or not autocommit:
             self.stdout.write(self.style.WARNING("请核对 utf8mb4 字符集及自动提交设置。"))
+
+        if missing:
+            detail = "; ".join(f"{kind}: {', '.join(names)}" for kind, names in missing.items())
+            raise CommandError(
+                "连接正常，但业务对象缺失或当前账号不可见："
+                + detail
+                + "。请用管理连接核对并安装缺失脚本，不要重新导入 schema.sql。"
+            )
+        self.stdout.write(
+            self.style.SUCCESS(
+                "必要表和存储过程名称检查通过。"
+                + (
+                    "触发器名称检查通过。"
+                    if options["strict"]
+                    else "触发器完整性请使用管理连接加 --strict 检查。"
+                )
+            )
+        )
