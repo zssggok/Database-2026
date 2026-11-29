@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
@@ -39,7 +41,9 @@ const filtered = computed(
 const nickname = ref(''),
   bio = ref(''),
   busy = ref(false),
-  error = ref('')
+  error = ref(''),
+  password = ref(''),
+  deleteError = ref('')
 watch(
   () => auth.user,
   (u) => {
@@ -49,13 +53,42 @@ watch(
   { immediate: true },
 )
 async function save() {
+  if (busy.value) return
   busy.value = true
   error.value = ''
+  serverError.value = null
   try {
     auth.user = await api.updateProfile(nickname.value, bio.value)
     ui.notify('个人资料已更新')
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function deleteAccount() {
+  if (busy.value || !password.value) return
+  if (
+    !(await ui.confirm(
+      '永久注销账号？',
+      '你的音乐与评论将保留并显示为已注销用户，歌单与收藏将删除，无法恢复。',
+    ))
+  )
+    return
+  busy.value = true
+  deleteError.value = ''
+  serverError.value = null
+  try {
+    await api.deleteAccount(password.value)
+    password.value = ''
+    auth.user = null
+    ui.changed()
+    ui.notify('账号已注销')
+    await router.replace('/')
+  } catch (e) {
+    serverError.value = e
+    deleteError.value = errorMessage(e)
   } finally {
     busy.value = false
   }
@@ -87,14 +120,19 @@ async function save() {
   <section v-if="tab === 'profile'" class="panel profile-form">
     <h2>让大家认识你</h2>
     <p class="muted">简单介绍一下此刻的你。</p>
-    <form @submit.prevent="save">
+    <form v-server-errors="serverError" @submit.prevent="save">
       <label class="field">用户名<input :value="auth.user?.username" disabled /></label
       ><label class="field">邮箱<input :value="auth.user?.email" disabled /></label
       ><label class="field"
-        >昵称<input v-model="nickname" maxlength="50" placeholder="希望大家怎么称呼你" /></label
+        >昵称<input
+          v-model="nickname"
+          name="nickname"
+          maxlength="50"
+          placeholder="希望大家怎么称呼你" /></label
       ><label class="field"
         >个人简介<textarea
           v-model="bio"
+          name="bio"
           rows="4"
           maxlength="2000"
           placeholder="和音乐有关的小故事…"
@@ -102,6 +140,22 @@ async function save() {
       </label>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button class="button primary" :disabled="busy">{{ busy ? '保存中…' : '保存资料' }}</button>
+    </form>
+    <hr />
+    <h2>注销账号</h2>
+    <p class="muted">音乐与评论会保留，歌单与收藏会删除，此操作无法恢复。</p>
+    <form v-server-errors="serverError" @submit.prevent="deleteAccount">
+      <label class="field"
+        >当前密码<input
+          v-model="password"
+          name="current_password"
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength="128"
+      /></label>
+      <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+      <button class="button danger" :disabled="busy || !password">永久注销账号</button>
     </form>
   </section>
   <ResourceState

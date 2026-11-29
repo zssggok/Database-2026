@@ -47,7 +47,7 @@ export const router = createRouter({
     },
     { path: '/admin', redirect: '/admin/reviews' },
     {
-      path: '/admin/:section(reviews|catalog|stats)',
+      path: '/admin/:section(reviews|catalog|stats|users)',
       component: () => import('./views/AdminView.vue'),
       meta: { title: '管理后台', auth: true, admin: true },
     },

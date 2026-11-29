@@ -238,3 +238,90 @@ describe('模拟数据复原', () => {
     expect(JSON.parse(storage.getItem(DATA_KEY)!).playlists).toHaveLength(4)
   })
 })
+
+describe('管理、注销与统计闭环', () => {
+  it('拒绝越权管理并验证审核状态转换、审核人和删除级联', async () => {
+    await login()
+    await expect(
+      client.request('/admin/tracks/7/review', {
+        method: 'POST',
+        body: { status: 'approved', comment: null },
+      }),
+    ).rejects.toMatchObject({ status: 403 })
+    await login('admin')
+    const overview = await transport.core.getAdminOverview()
+    const id = overview.tracks.find((t) => t.status === 'pending')!.id
+    const result = await client.request<any>(`/admin/tracks/${id}/review`, {
+      method: 'POST',
+      body: { status: 'approved', comment: '审核通过' },
+    })
+    expect(result.track.status).toBe('approved')
+    expect(result.track.review.reviewer.id).toBe(99)
+    await expect(
+      client.request(`/admin/tracks/${id}/review`, {
+        method: 'POST',
+        body: { status: 'rejected', comment: null },
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE' })
+    await client.request(`/admin/tracks/${id}/offline`, { method: 'POST' })
+    const off = await client.request<any>(`/admin/tracks/${id}`)
+    expect(off.track.review.comment).toBe('审核通过')
+    await expect(client.request(`/tracks/${id}`)).rejects.toMatchObject({ status: 404 })
+    await client.request(`/admin/tracks/${id}`, { method: 'DELETE' })
+    const db = JSON.parse(storage.getItem(DATA_KEY)!)
+    expect(db.comments.some((c: any) => c.trackId === id)).toBe(false)
+    expect(db.playlists.some((p: any) => p.entries.some((e: any) => e.trackId === id))).toBe(false)
+  })
+  it('资料维护、日期校验、关联幂等、引用限制和赋权', async () => {
+    await login('admin')
+    const a = await client.request<any>('/admin/artists', {
+      method: 'POST',
+      body: { name: '测试歌手', bio: '简介' },
+    })
+    const b = await client.request<any>('/admin/albums', {
+      method: 'POST',
+      body: { name: '测试专辑', release_date: '2024-02-29', bio: '专辑简介' },
+    })
+    await expect(
+      client.request(`/admin/albums/${b.album.id}`, {
+        method: 'PUT',
+        body: { name: '坏日期', bio: null, release_date: '2025-02-29' },
+      }),
+    ).rejects.toMatchObject({ status: 400, errors: [{ field: 'release_date' }] })
+    const path = `/admin/albums/${b.album.id}/artists/${a.artist.id}`
+    await client.request(path, { method: 'PUT' })
+    await client.request(path, { method: 'PUT' })
+    await expect(
+      client.request(`/admin/artists/${a.artist.id}`, { method: 'DELETE' }),
+    ).rejects.toMatchObject({ code: 'RESOURCE_IN_USE' })
+    await client.request(path, { method: 'DELETE' })
+    await client.request(path, { method: 'DELETE' })
+    await client.request(`/admin/artists/${a.artist.id}`, { method: 'DELETE' })
+    await client.request(`/admin/albums/${b.album.id}`, { method: 'DELETE' })
+    await client.request('/admin/users/2/role', { method: 'PUT', body: { role: 'admin' } })
+    await login('radio')
+    await expect(client.request('/admin/statistics/tags')).resolves.toHaveProperty('items')
+  })
+  it('注销验密失败保留会话，成功后保留作者内容、删除歌单收藏并统计', async () => {
+    await login()
+    await expect(
+      client.request('/me', { method: 'DELETE', body: { current_password: 'wrongpass' } }),
+    ).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' })
+    await expect(client.request('/me')).resolves.toHaveProperty('user')
+    await client.request('/me', { method: 'DELETE', body: { current_password: 'demo1234' } })
+    await expect(client.request('/me')).rejects.toMatchObject({ code: 'AUTH_REQUIRED' })
+    const db = JSON.parse(storage.getItem(DATA_KEY)!)
+    expect(db.users.some((u: any) => u.id === 1)).toBe(false)
+    expect(db.playlists.some((p: any) => p.creatorId === 1)).toBe(false)
+    expect(db.favorites.some((f: any) => f.userId === 1)).toBe(false)
+    expect(db.tracks.some((t: any) => t.uploaderId === null)).toBe(true)
+    await login('admin')
+    const stats = await client.request<any>('/admin/statistics/deleted-uploads')
+    expect(stats.counts.total).toBe(db.tracks.filter((t: any) => t.uploaderId === null).length)
+    const tags = await client.request<any>('/admin/statistics/tags')
+    for (const row of tags.items)
+      expect(row.counts.total).toBe(
+        row.counts.pending + row.counts.approved + row.counts.rejected + row.counts.offline,
+      )
+  })
+})

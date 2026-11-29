@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppDialog from './AppDialog.vue'
@@ -41,6 +43,7 @@ watch(
       lists.value = await api.getMyPlaylists()
       selected.value = lists.value[0]?.id ?? null
     } catch (e) {
+      serverError.value = e
       error.value = errorMessage(e)
     } finally {
       loading.value = false
@@ -58,6 +61,7 @@ async function create() {
     ui.notify('新歌单创建好了，默认仅自己可见')
     await router.push(`/playlists/${p.id}`)
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -73,6 +77,7 @@ async function add() {
     ui.changed()
     ui.notify('已加入歌单')
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -84,11 +89,12 @@ async function add() {
     :open="ui.createPlaylistOpen"
     title="创建一个新歌单"
     @close="!busy && (ui.createPlaylistOpen = false)"
-    ><form @submit.prevent="create">
+    ><form v-server-errors="serverError" @submit.prevent="create">
       <p class="muted">给喜欢的声音，一个小小的归处。</p>
       <label class="field"
         >歌单名称<input
           v-model="name"
+          name="name"
           required
           maxlength="100"
           placeholder="例如：适合散步的时候听" /></label
@@ -96,6 +102,7 @@ async function add() {
         >简介 <span class="optional">可选</span
         ><textarea
           v-model="description"
+          name="bio"
           rows="3"
           maxlength="2000"
           placeholder="写下这个歌单的心情…"
@@ -120,7 +127,7 @@ async function add() {
     :open="ui.trackToAdd !== null"
     title="加入你的歌单"
     @close="!busy && (ui.trackToAdd = null)"
-    ><form @submit.prevent="add">
+    ><form v-server-errors="serverError" @submit.prevent="add">
       <p v-if="loading" class="muted">正在读取歌单…</p>
       <label v-for="p in lists" :key="p.id" class="playlist-option"
         ><input v-model="selected" type="radio" name="playlist" :value="p.id" /><AppIcon

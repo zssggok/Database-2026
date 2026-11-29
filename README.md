@@ -10,7 +10,7 @@
 
 ## Vue 前端演示
 
-前端位于 [frontend](frontend/README.md)，使用浅蓝色主题和模拟 API，包含音乐发现、播放器、登录注册、个人中心、歌单收藏、评论、上传表单及管理端预留页面。
+前端位于 [frontend](frontend/README.md)，使用浅蓝色主题和模拟 API，包含音乐发现、播放器、登录注册、个人中心、歌单收藏、评论、上传表单及管理端审核、资料维护、统计与赋权页面。
 
 ```powershell
 cd frontend

@@ -1,3 +1,4 @@
+import { HttpError } from '../api/client'
 export function duration(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '00:00'
   const n = Math.floor(seconds)
@@ -14,4 +15,8 @@ export const statusNames = {
 export const date = (value: string) =>
   new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' }).format(new Date(value))
 export const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : '操作未完成，请稍后重试'
+  error instanceof HttpError && error.errors.length
+    ? `${error.message}：${error.errors.map((e) => e.message).join('；')}`
+    : error instanceof Error
+      ? error.message
+      : '操作未完成，请稍后重试'

@@ -22,8 +22,11 @@ export interface Album {
   id: number
   name: string
   artistIds: number[]
+  bio?: string | null
+  releaseDate?: string | null
 }
 export interface Tag {
+  description?: string | null
   id: number
   name: string
 }
@@ -39,6 +42,11 @@ export interface Track {
   status: TrackStatus
   artwork: Artwork
   createdAt: string
+  review?: {
+    reviewer: { id: number | null; display_name: string }
+    reviewed_at: string
+    comment: string | null
+  } | null
   reviewComment: string | null
 }
 export interface PlaylistEntry {
@@ -130,6 +138,9 @@ export interface AdminOverview {
   catalog: Catalog
 }
 export interface MusicApi {
+  adminRequest<T = unknown>(path: string, options?: { method?: string; body?: unknown }): Promise<T>
+  deleteAccount(password: string): Promise<void>
+
   getMe(): Promise<User | null>
   login(username: string, password: string): Promise<User>
   register(input: {

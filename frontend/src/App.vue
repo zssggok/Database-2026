@@ -81,7 +81,7 @@ async function reset() {
       </button>
       <nav v-if="auth.user?.role === 'admin'" class="nav-group admin-nav">
         <RouterLink to="/admin/reviews" :class="{ active: route.path.startsWith('/admin') }"
-          ><AppIcon name="ShieldCheck" />管理后台<span class="small-badge">预留</span></RouterLink
+          ><AppIcon name="ShieldCheck" />管理后台</RouterLink
         >
       </nav>
       <div class="sidebar-bottom">

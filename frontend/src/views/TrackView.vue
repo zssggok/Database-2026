@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, isMock } from '../api'
@@ -18,7 +20,13 @@ const route = useRoute(),
   ui = useUiStore(),
   { requireAuth, perform } = useActions()
 const id = computed(() => Number(route.params.id)),
-  scope = computed(() => (route.path.startsWith('/me/') ? ('owned' as const) : ('public' as const)))
+  scope = computed(() =>
+    route.path.startsWith('/me/')
+      ? ('owned' as const)
+      : auth.user?.role === 'admin'
+        ? ('admin' as const)
+        : ('public' as const),
+  )
 const track = useResource(() => api.getTrack(id.value, scope.value), [id, scope]),
   comments = useResource(() => api.getComments(id.value), [id])
 const content = ref(''),
@@ -28,12 +36,14 @@ async function submit() {
   if (!requireAuth() || busy.value) return
   busy.value = true
   formError.value = ''
+  serverError.value = null
   try {
     await api.addComment(id.value, content.value)
     content.value = ''
     ui.changed()
     ui.notify('你的声音，已被听见')
   } catch (e) {
+    serverError.value = e
     formError.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -104,6 +114,7 @@ async function remove(commentId: number) {
           </h2>
         </div>
         <form
+          v-server-errors="serverError"
           v-if="auth.user && track.data.value.status === 'approved'"
           class="comment-form"
           @submit.prevent="submit"
@@ -112,6 +123,7 @@ async function remove(commentId: number) {
           ><textarea
             id="comment-content"
             v-model="content"
+            name="content"
             rows="3"
             maxlength="1000"
             required

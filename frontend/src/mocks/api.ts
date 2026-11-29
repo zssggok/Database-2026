@@ -6,6 +6,7 @@ export class ApiError extends Error {
     public code:
       'UNAUTHENTICATED' | 'FORBIDDEN' | 'NOT_FOUND' | 'VALIDATION' | 'CONFLICT' | 'STORAGE',
     message: string,
+    public field = 'non_field_errors',
   ) {
     super(message)
     this.name = 'ApiError'
@@ -20,9 +21,12 @@ export const DATA_KEY = 'shiyin.demo.data.v1'
 export const SESSION_KEY = 'shiyin.demo.session.v1'
 
 // These are frontend contracts, not frozen HTTP routes. The future backend adapter implements MusicApi.
-export function createMockApi(storage: StorageLike, latency = 160): MusicApi {
-  const fail = (message: string): never => {
-    throw new ApiError('VALIDATION', message)
+export function createMockApi(
+  storage: StorageLike,
+  latency = 160,
+): Omit<MusicApi, 'adminRequest' | 'deleteAccount'> {
+  const fail = (message: string, field = 'non_field_errors'): never => {
+    throw new ApiError('VALIDATION', message, field)
   }
   const save = (db: Database) => {
     try {
@@ -176,11 +180,12 @@ export function createMockApi(storage: StorageLike, latency = 160): MusicApi {
           [...username].length > 7 ||
           /[\s\u0000-\u001f\u007f]/u.test(username)
         )
-          fail('用户名为 1–7 个字符，不能含空白或控制字符')
+          fail('用户名为 1–7 个字符，不能含空白或控制字符', 'username')
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 50)
-          fail('请填写有效邮箱，最多 50 个字符')
-        if (input.password.length < 8 || input.password.length > 128) fail('密码需为 8–128 个字符')
-        if (input.nickname.length > 50) fail('昵称最多 50 个字符')
+          fail('请填写有效邮箱，最多 50 个字符', 'email')
+        if (input.password.length < 8 || input.password.length > 128)
+          fail('密码需为 8–128 个字符', 'password')
+        if (input.nickname.length > 50) fail('昵称最多 50 个字符', 'nickname')
         if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase()))
           throw new ApiError('CONFLICT', '用户名已被使用')
         if (db.users.some((u) => u.email.toLowerCase() === email.toLowerCase()))
@@ -312,6 +317,7 @@ export function createMockApi(storage: StorageLike, latency = 160): MusicApi {
           albumId: input.albumId,
           status: 'pending',
           reviewComment: null,
+          review: null,
         })
         if (input.file) {
           t.audioUrl = ''

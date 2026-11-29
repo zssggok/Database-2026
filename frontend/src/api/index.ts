@@ -112,6 +112,13 @@ function adapt(
     throw new HttpError('列表过大，请缩小筛选范围', 0, 'PAGINATION_LIMIT')
   }
   return {
+    adminRequest<T>(path: string, options = {}) {
+      return http.request<T>(`/admin${path}`, options)
+    },
+    async deleteAccount(password) {
+      await http.request('/me', { method: 'DELETE', body: { current_password: password } })
+      user = null
+    },
     async getMe() {
       try {
         const data = await http.request<{ user: UserDto }>('/me')
@@ -169,8 +176,10 @@ function adapt(
           id: a.id,
           name: a.name,
           artistIds: a.artists.map((x) => x.id),
+          bio: a.bio,
+          releaseDate: a.release_date,
         })),
-        tags: tags.map((t) => ({ id: t.id, name: t.name })),
+        tags: tags.map((t) => ({ id: t.id, name: t.name, description: t.description })),
       }
     },
     async getTracks(query = {}) {

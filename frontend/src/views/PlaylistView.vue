@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
@@ -29,23 +31,47 @@ const editOpen = ref(false),
   error = ref(''),
   query = ref(''),
   selected = ref<number | null>(null)
-const choices = useResource(() => api.getTracks({ title: query.value, pageSize: 100 }), [query])
+const choicePage = ref(1)
+watch(
+  query,
+  () => {
+    choicePage.value = 1
+    selected.value = null
+  },
+  { flush: 'sync' },
+)
+watch(
+  choicePage,
+  () => {
+    selected.value = null
+  },
+  { flush: 'sync' },
+)
+const choices = useResource(
+  () => api.getTracks({ title: query.value, page: choicePage.value, pageSize: 20 }),
+  [query, choicePage],
+)
 watch(editOpen, (open) => {
   if (open && p.value) {
     name.value = p.value.name
     bio.value = p.value.description
     isPublic.value = p.value.isPublic
     error.value = ''
+    serverError.value = null
   }
 })
 watch(addOpen, () => {
   selected.value = null
   error.value = ''
+  serverError.value = null
   query.value = ''
+  choicePage.value = 1
 })
 async function save() {
+  if (busy.value) return
   busy.value = true
   error.value = ''
+  serverError.value = null
   try {
     await api.updatePlaylist(id.value, {
       name: name.value,
@@ -56,6 +82,7 @@ async function save() {
     ui.changed()
     ui.notify('歌单资料已更新')
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -84,12 +111,14 @@ async function add() {
   if (selected.value === null || busy.value) return
   busy.value = true
   error.value = ''
+  serverError.value = null
   try {
     await api.addPlaylistTrack(id.value, selected.value)
     addOpen.value = false
     ui.changed()
     ui.notify('音乐已加入歌单')
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -167,9 +196,11 @@ async function del() {
             @remove="remove"
         /></ResourceState></section></template></ResourceState
   ><AppDialog :open="editOpen" title="编辑歌单" @close="!busy && (editOpen = false)"
-    ><form @submit.prevent="save">
-      <label class="field">歌单名称<input v-model="name" required maxlength="100" /></label
-      ><label class="field">歌单简介<textarea v-model="bio" rows="3" maxlength="2000" /></label
+    ><form v-server-errors="serverError" @submit.prevent="save">
+      <label class="field"
+        >歌单名称<input v-model="name" name="name" required maxlength="100" /></label
+      ><label class="field"
+        >歌单简介<textarea v-model="bio" name="bio" rows="3" maxlength="2000" /></label
       ><label class="check-field"
         ><input v-model="isPublic" type="checkbox" />公开歌单，让其他人也能发现</label
       >
@@ -182,7 +213,7 @@ async function del() {
       </footer>
     </form></AppDialog
   ><AppDialog :open="addOpen" title="把喜欢的音乐放进来" @close="!busy && (addOpen = false)"
-    ><form @submit.prevent="add">
+    ><form v-server-errors="serverError" @submit.prevent="add">
       <label class="field"
         >搜索曲名<input v-model="query" placeholder="输入曲名查找音乐" maxlength="100"
       /></label>
@@ -195,11 +226,34 @@ async function del() {
           </option>
         </select></label
       >
+      <div class="button-row">
+        <button
+          type="button"
+          class="button secondary"
+          :disabled="choicePage <= 1 || choices.loading.value"
+          @click="choicePage--"
+        >
+          上一页音乐</button
+        ><span
+          >第 {{ choicePage }} 页，共
+          {{ Math.ceil((choices.data.value?.total || 0) / 20) }} 页</span
+        ><button
+          type="button"
+          class="button secondary"
+          :disabled="choices.loading.value || choicePage * 20 >= (choices.data.value?.total || 0)"
+          @click="choicePage++"
+        >
+          下一页音乐
+        </button>
+      </div>
       <p v-if="choices.error.value" class="form-error">{{ choices.error.value }}</p>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <footer class="dialog-actions">
         <button class="button secondary" type="button" @click="addOpen = false">取消</button
-        ><button class="button primary" :disabled="busy || selected === null">
+        ><button
+          class="button primary"
+          :disabled="busy || selected === null || choices.loading.value || !!choices.error.value"
+        >
           {{ busy ? '添加中…' : '添加音乐' }}
         </button>
       </footer>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, isMock } from '../api'
@@ -31,6 +33,7 @@ async function load() {
   if (preview.value) URL.revokeObjectURL(preview.value)
   preview.value = ''
   error.value = ''
+  serverError.value = null
   loadError.value = ''
   if (id.value) {
     loading.value = true
@@ -52,6 +55,7 @@ function choose(event: Event) {
   const input = event.target as HTMLInputElement
   const selected = input.files?.[0]
   error.value = ''
+  serverError.value = null
   if (preview.value) URL.revokeObjectURL(preview.value)
   preview.value = ''
   file.value = undefined
@@ -77,6 +81,7 @@ async function submit() {
   }
   busy.value = true
   error.value = ''
+  serverError.value = null
   try {
     const t = await api.saveTrack(
       {
@@ -92,6 +97,7 @@ async function submit() {
     ui.notify(id.value ? '资料已更新，音乐重新进入待审核' : '已提交，等待审核')
     await router.push(`/me/tracks/${t.id}`)
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -119,13 +125,14 @@ function retry() {
     :loading="loading || catalog.loading.value"
     :error="loadError || catalog.error.value"
     @retry="retry"
-    ><form class="upload-layout" @submit.prevent="submit">
+    ><form v-server-errors="serverError" class="upload-layout" @submit.prevent="submit">
       <section class="panel upload-form">
         <template v-if="!id"
           ><h2>选择你的音频</h2>
           <label class="upload-dropzone" :class="{ chosen: !!file }"
             ><input
               type="file"
+              name="audio"
               accept=".mp3,.flac,.wav,audio/mpeg,audio/flac,audio/wav"
               aria-label="选择音频文件"
               @change="choose"
@@ -148,7 +155,12 @@ function retry() {
         <h2>告诉我们，关于这首音乐</h2>
         <label class="field"
           >曲名 <span class="required">*</span
-          ><input v-model="title" required maxlength="100" placeholder="为这首音乐写下名字"
+          ><input
+            v-model="title"
+            name="name"
+            required
+            maxlength="100"
+            placeholder="为这首音乐写下名字"
         /></label>
         <fieldset class="field">
           <legend>歌手 <span class="optional">可多选</span></legend>
@@ -157,12 +169,14 @@ function retry() {
               v-for="a in catalog.data.value?.artists"
               :key="a.id"
               :class="{ checked: artistIds.includes(a.id) }"
-              ><input v-model="artistIds" type="checkbox" :value="a.id" />{{ a.name }}</label
+              ><input v-model="artistIds" name="artist_ids" type="checkbox" :value="a.id" />{{
+                a.name
+              }}</label
             >
           </div>
         </fieldset>
         <label class="field"
-          >所属专辑<select v-model="albumId">
+          >所属专辑<select v-model="albumId" name="album_id">
             <option :value="null">单曲，暂无专辑</option>
             <option v-for="a in catalog.data.value?.albums" :key="a.id" :value="a.id">
               {{ a.name }}
@@ -176,7 +190,9 @@ function retry() {
               v-for="g in catalog.data.value?.tags"
               :key="g.id"
               :class="{ checked: tagIds.includes(g.id) }"
-              ><input v-model="tagIds" type="checkbox" :value="g.id" />{{ g.name }}</label
+              ><input v-model="tagIds" name="tag_ids" type="checkbox" :value="g.id" />{{
+                g.name
+              }}</label
             >
           </div>
         </fieldset>

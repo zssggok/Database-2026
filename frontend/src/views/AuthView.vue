@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { vServerErrors } from '../composables/serverErrors'
+const serverError = ref<unknown>(null)
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, isMock, HttpError } from '../api'
+import { api, isMock } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { errorMessage } from '../lib/format'
@@ -19,6 +21,7 @@ watch(
   () => route.path,
   () => {
     error.value = ''
+    serverError.value = null
     form.password = ''
     form.confirm = ''
     form.username = String(route.query.registered || '')
@@ -34,6 +37,7 @@ function destination() {
 async function submit() {
   if (busy.value) return
   error.value = ''
+  serverError.value = null
   if (register.value && form.password !== form.confirm) {
     error.value = '两次输入的密码不一致'
     return
@@ -51,9 +55,8 @@ async function submit() {
       await router.push(destination())
     }
   } catch (e) {
+    serverError.value = e
     error.value = errorMessage(e)
-    if (e instanceof HttpError && e.errors.length)
-      error.value += '：' + e.errors.map((x) => x.message).join('；')
   } finally {
     busy.value = false
   }
@@ -78,10 +81,11 @@ async function demo(username: string) {
       <p class="muted">
         {{ register ? '从这里开始，收藏你的声音。' : '登录后，继续你的音乐日常。' }}
       </p>
-      <form @submit.prevent="submit">
+      <form v-server-errors="serverError" @submit.prevent="submit">
         <label class="field"
           >用户名<input
             v-model="form.username"
+            name="username"
             autocomplete="username"
             required
             maxlength="7"
@@ -89,6 +93,7 @@ async function demo(username: string) {
         ><label v-if="register" class="field"
           >邮箱<input
             v-model="form.email"
+            name="email"
             type="email"
             autocomplete="email"
             required
@@ -98,12 +103,14 @@ async function demo(username: string) {
           >昵称 <span class="optional">可选</span
           ><input
             v-model="form.nickname"
+            name="nickname"
             autocomplete="nickname"
             maxlength="50"
             placeholder="希望大家怎么称呼你" /></label
         ><label class="field"
           >密码<input
             v-model="form.password"
+            name="password"
             type="password"
             :autocomplete="register ? 'new-password' : 'current-password'"
             required

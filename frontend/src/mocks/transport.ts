@@ -1,3 +1,4 @@
+import { handleAdmin, AdminError } from './admin'
 import { ApiError, createMockApi, DATA_KEY, SESSION_KEY, type StorageLike } from './api'
 import type {
   Album,
@@ -24,12 +25,12 @@ const userDto = (u: User) => ({
   updated_at: STAMP,
 })
 const artistDto = (a: Artist) => ({ id: a.id, name: a.name, bio: a.bio || null, created_at: STAMP })
-const tagDto = (t: Tag) => ({ id: t.id, name: t.name, description: null })
+const tagDto = (t: Tag) => ({ id: t.id, name: t.name, description: t.description || null })
 const albumDto = (a: Album, artists: Artist[]) => ({
   id: a.id,
   name: a.name,
-  bio: null,
-  release_date: null,
+  bio: a.bio || null,
+  release_date: a.releaseDate || null,
   artists: artists
     .filter((x) => a.artistIds.includes(x.id))
     .map((x) => ({ id: x.id, name: x.name })),
@@ -54,13 +55,15 @@ export function trackDto(t: TrackView, scope?: 'public' | 'owned' | 'admin') {
             : {
                 preview_url: `/api/v1/${scope === 'owned' ? 'me' : 'admin'}/tracks/${t.id}/audio`,
                 review:
-                  t.status === 'approved' || t.status === 'rejected'
-                    ? {
-                        reviewer: { id: 99, display_name: '拾音管理员' },
-                        reviewed_at: t.createdAt,
-                        comment: t.reviewComment,
-                      }
-                    : null,
+                  t.review !== undefined
+                    ? t.review
+                    : t.status === 'approved' || t.status === 'rejected'
+                      ? {
+                          reviewer: { id: 99, display_name: '拾音管理员' },
+                          reviewed_at: t.createdAt,
+                          comment: t.reviewComment,
+                        }
+                      : null,
               }),
         }
       : {}),
@@ -263,6 +266,72 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
         const user = await core.getMe()
         if (!user) throw new WireError(401, 'AUTH_REQUIRED', '请先登录')
         return response({ user: userDto(user) })
+      }
+      if (path === '/me' && method === 'DELETE') {
+        const u = await core.getMe()
+        if (!u) throw new WireError(401, 'AUTH_REQUIRED', '请先登录')
+        const b = body(['current_password'])
+        const password = text(b.current_password, 'current_password')
+        if (!password || password.length > 128)
+          invalid('请输入当前密码，最多128字符', 'current_password')
+        try {
+          await core.login(u.username, password)
+        } catch {
+          throw new WireError(401, 'INVALID_CREDENTIALS', '当前密码不正确', 'current_password')
+        }
+        const latest = db(),
+          owned = new Set(latest.playlists.filter((p) => p.creatorId === u.id).map((p) => p.id))
+        latest.users = latest.users.filter((x) => x.id !== u.id)
+        latest.tracks.forEach((t) => {
+          if (t.uploaderId === u.id) t.uploaderId = null
+          if (t.review?.reviewer.id === u.id)
+            t.review.reviewer = { id: null, display_name: '该用户已注销' }
+        })
+        latest.comments.forEach((c) => {
+          if (c.userId === u.id) c.userId = null
+        })
+        latest.playlists = latest.playlists.filter((p) => !owned.has(p.id))
+        latest.favorites = latest.favorites.filter(
+          (f) => f.userId !== u.id && !owned.has(f.playlistId),
+        )
+        delete latest.demoCredentials[String(u.id)]
+        storage.setItem(DATA_KEY, JSON.stringify(latest))
+        storage.removeItem(SESSION_KEY)
+        token = crypto.randomUUID()
+        return response(null)
+      }
+      if (
+        path.startsWith('/admin/') &&
+        (['POST', 'PUT', 'DELETE'].includes(method) ||
+          ['/admin/statistics/tags', '/admin/statistics/deleted-uploads'].includes(path))
+      ) {
+        const actor = await core.getMe()
+        if (!actor) throw new WireError(401, 'AUTH_REQUIRED', '请先登录')
+        const latest = db()
+        const result = handleAdmin(path, method, body, latest, actor)
+        storage.setItem(DATA_KEY, JSON.stringify(latest))
+        if (result && 'trackId' in result)
+          return response({
+            track: trackDto(await core.getTrack(result.trackId as number, 'admin'), 'admin'),
+          })
+        if (result && 'catalogId' in result) {
+          const id = result.catalogId,
+            kind = result.kind
+          return response(
+            kind === 'artists'
+              ? { artist: artistDto(latest.artists.find((x) => x.id === id)!) }
+              : kind === 'albums'
+                ? {
+                    album: albumDto(
+                      latest.albums.find((x) => x.id === id)!,
+                      latest.artists,
+                    ),
+                  }
+                : { tag: tagDto(latest.tags.find((x) => x.id === id)!) },
+            method === 'POST' ? 201 : 200,
+          )
+        }
+        return response(result)
       }
       if (path === '/me/profile' && method === 'PUT') {
         const b = body(['nickname', 'bio'])
@@ -574,7 +643,7 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
       }
       throw new WireError(404, 'NOT_FOUND', '该接口未纳入本轮演示范围')
     } catch (error) {
-      if (error instanceof WireError)
+      if (error instanceof WireError || error instanceof AdminError)
         return response(null, error.status, error.code, error.message, error.field)
       if (error instanceof ApiError) {
         const code =
@@ -612,7 +681,7 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
           status,
           code,
           error.message,
-          error.code === 'VALIDATION' ? 'non_field_errors' : undefined,
+          error.code === 'VALIDATION' ? error.field : undefined,
         )
       }
       return response(null, 500, 'INTERNAL_ERROR', '演示请求未完成，请重置演示数据或稍后重试')

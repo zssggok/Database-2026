@@ -112,6 +112,7 @@ export function createClient(fetcher: Fetcher, base = '/api/v1', onAuthRequired?
       typeof data.csrf_token === 'string'
     )
       csrf = data.csrf_token
+    if (path === '/me' && method === 'DELETE') csrf = ''
     return data
   }
   return { request, refreshCsrf }

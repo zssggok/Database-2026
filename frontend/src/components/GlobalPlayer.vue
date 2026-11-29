@@ -4,6 +4,7 @@ import { usePlayerStore } from '../stores/player'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { duration } from '../lib/format'
+import { api } from '../api'
 import AppIcon from './AppIcon.vue'
 import CoverArt from './CoverArt.vue'
 const player = usePlayerStore(),
@@ -36,6 +37,16 @@ watch(
     }
   },
 )
+watch(() => ui.revision, async () => {
+  const current=player.current, command=player.command
+  if(!current)return
+  try {
+    const fresh=await api.getTrack(current.id,player.accessMode)
+    if(player.command===command&&player.current?.id===current.id)player.current=fresh
+  } catch {
+    if(player.command===command&&player.current?.id===current.id){audio.value?.pause();player.current=null;player.queue=[]}
+  }
+})
 watch(
   () => player.volume,
   (value) => {
