@@ -1,7 +1,7 @@
 # 后端数据库代码
 
 建表文件仍是上一级的 schema.sql；本目录按功能保存触发器、存储过程和索引。
-这些脚本面向当前表结构和 MySQL 8.0.46。此次只整理文件，没有连接数据库执行，没有插入测试数据。
+这些脚本最初面向当前表结构和 MySQL 8.0.46。2026-11-29已在MySQL 8.4.13安装12张表、49个过程、8个触发器及08中的3个额外查询索引；业务测试使用独立库，开发库没有测试数据。验证范围见 [后端说明](../../backend/README.md)。
 
 ## 文件划分
 
@@ -15,11 +15,14 @@
 | 06_catalog.sql | 管理员维护歌手、专辑、标签及专辑歌手关联 | 11 |
 | 07_statistics.sql | 热门公开歌单和管理员统计 | 4 |
 | 08_indexes.sql | 可选的查询索引 | — |
+| 09_api_extensions.sql | 单事务完整上传、返回新编号的评论创建 | 2 |
 
-共47个存储过程。原02_procedures.sql、03_queries.sql已拆分，不再使用；原04_indexes.sql改名为08_indexes.sql。
-本次仅重新分组，47个过程的定义与整理前完全一致。01触发器和08索引不是存储过程，不使用CALL调用。
+原有47个过程加09的2个扩展，共49个。原02_procedures.sql、03_queries.sql已拆分，不再使用；原04_indexes.sql改名为08_indexes.sql。
+2026-11-29修复了音乐、歌单、评论模块13处事务检查，原有47个过程签名不变；09只新增对象。01触发器和08索引不是存储过程，不使用CALL调用。
 
 ## 安装顺序
+
+新开发库推荐使用 [后端说明](../../backend/README.md) 中的 `manage.py init_database`，它拒绝覆盖已有数据库。以下保留手动安装方式；已有对象的升级须单独审查迁移，不能重复执行首次安装脚本。
 
 先完成上一级schema.sql建表。已有业务表不要重新建表。
 安装前查看SHOW TRIGGERS FROM shiyin和SHOW PROCEDURE STATUS WHERE Db='shiyin'，确认没有同名对象。
@@ -37,6 +40,7 @@ SOURCE D:/my_database/shiyin/sql/backend/04_playlists.sql;
 SOURCE D:/my_database/shiyin/sql/backend/05_comments.sql;
 SOURCE D:/my_database/shiyin/sql/backend/06_catalog.sql;
 SOURCE D:/my_database/shiyin/sql/backend/07_statistics.sql;
+SOURCE D:/my_database/shiyin/sql/backend/09_api_extensions.sql;
 ```
 
 这些文件只安装功能，不会自动调用注册、删除等业务操作。
@@ -156,11 +160,22 @@ sp_edit_track_full最后两个参数为全部歌手、标签编号的JSON数组�
 | sp_stats_uploads | IN p_actor INT |
 | sp_stats_deleted_uploads | IN p_actor INT |
 
+### 09_api_extensions.sql
+
+| 过程 | 输入参数（按顺序） | 成功返回 |
+| --- | --- | --- |
+| sp_upload_track_full | p_actor INT, p_name VARCHAR(100), p_seconds INT, p_path VARCHAR(1024), p_hash CHAR(64), p_album INT, p_artists JSON, p_tags JSON | 提交后返回单行 track_id |
+| sp_add_comment_returning | p_actor INT, p_track INT, p_content TEXT | 提交后返回单行 comment_id |
+
+参数均为IN。完整上传只允许现存登录用户，专辑可NULL，歌手及标签必须是JSON数组，空数组可用；基础行和全部关联在一个事务中写入，外键或重复关联失败整体回滚。评论入口只允许对approved音乐发表1～1000字符非空白正文。两个过程均先通过SET TRANSACTION READ WRITE拒绝已有事务，处理器负责本过程事务回滚，成功COMMIT后才SELECT编号。
+
+首次安装49个过程时由init_database统一安装；已有前阶段开发库使用 `manage.py install_api_extensions` 仅追加这2个过程，已存在时拒绝覆盖。不会自动升级旧的13处事务检查，旧库的过程替换需另行备份和审查。
+
 ## 规则由谁负责
 
 数据库约束保证主键、唯一性、外键、状态范围和位置为正数。
 存储过程检查权限/状态并锁定相关记录；触发器处理重新待审和清空旧审核信息。
-写入过程自己开启、提交事务，异常时回滚；查询过程不主动提交事务。所有写入过程都禁止在已有事务中调用，避免隐式提交调用方的事务。
+写入过程自己开启、提交事务，异常时回滚；查询过程不主动提交事务。所有写入过程都要求调用方没有已有事务；目前13个过程通过位于内部回滚处理器之前的SET TRANSACTION READ WRITE主动拒绝嵌套，返回MySQL错误1568，其余写过程尚未统一添加检查。后端必须统一保证调用入口条件，不能依赖每个过程主动拒绝。
 添加、移除、重排歌单曲目都先锁同一歌单；交换使用MAX(position)+1作为临时位置，并检查INT上限。
 删除曲目后允许位置有间隔。直接写playlist_tracks的SQL可能绕过这些锁定规则，后端应统一使用过程。
 音乐修改和关联修改先锁音乐；关联触发器更新音乐。死锁/锁超时可由后端有限次数重试完整请求。
@@ -184,8 +199,8 @@ MySQL的外键级联不会按普通UPDATE/DELETE方式执行关联表触发器�
 
 ## 后续验证
 
-按你的要求暂不插入数据、不运行测试。当前只完成代码编写与静态检查，未宣称运行通过。
-之后应在隔离测试库安装当前schema和这些脚本，覆盖重复收藏、非公开音乐加入歌单、
+2026-11-29已完成首次安装、对象核对、事务与结果集基础验证，并在独立MySQL测试库完成账号、上传/审核/播放、歌单收藏、评论、资料及统计集成验证，包括上传整体回滚和两类双连接并发检查；未向开发库插入测试业务数据。范围与命令见后端说明，生产负载验证及前端联调另行进行。
+之后应在隔离测试库覆盖重复收藏、非公开音乐加入歌单、
 权限越界、重新待审、联合筛选、评论可见性、用户删除、交换位置、异常回滚和并发冲突。
 SHOW CREATE TABLE、SHOW CREATE TRIGGER和SHOW CREATE PROCEDURE可用于核对安装结果。
 seed.sql、checks.sql以及完整前后端接口不在本次文件中。

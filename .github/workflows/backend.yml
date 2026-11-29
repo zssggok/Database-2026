@@ -1,0 +1,55 @@
+name: Backend
+
+on:
+  pull_request:
+  push:
+    branches: [main, feat/Backend]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: "ci-${{ github.run_id }}-${{ github.run_attempt }}"
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - name: Initialize local test configuration
+        env:
+          TEST_MYSQL_PASSWORD: "ci-${{ github.run_id }}-${{ github.run_attempt }}"
+        run: |
+          uv run python scripts/bootstrap_env.py
+          uv run python - <<'PY'
+          from pathlib import Path
+          import os
+          Path('.env.admin').write_text(
+              'DB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=root\n'
+              + 'DB_PASSWORD=' + os.environ['TEST_MYSQL_PASSWORD'] + '\n'
+          )
+          Path('.env.admin').chmod(0o600)
+          PY
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run python manage.py check
+      - name: Unit and isolated MySQL integration tests
+        run: SHIYIN_TEST_ACCOUNT_HOST='%' SHIYIN_INTEGRATION_TESTS=1 uv run python manage.py test --verbosity 2

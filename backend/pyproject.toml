@@ -1,0 +1,24 @@
+[project]
+name = "shiyin-backend"
+version = "0.1.0"
+description = "拾音 Django 后端，使用原生 SQL 访问 MySQL"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "Django>=5.2,<5.3",
+    "PyMySQL[rsa]>=1.1.1,<2",
+    "python-dotenv>=1.2,<2",
+    "mutagen>=1.47,<2",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = ["ruff>=0.14,<1"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
