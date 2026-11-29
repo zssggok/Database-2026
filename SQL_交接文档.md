@@ -1,18 +1,18 @@
 # 拾音：SQL 交接文档
 
-> 版本：2026-11-25。使用者：数据库负责人、后端开发者。
+> 版本：2026-11-29。使用者：数据库负责人、后端开发者。
 > 本文描述 MySQL 数据库调用接口，不是前端 HTTP 接口文档。签名来自本轮读取的 sql/backend/README.md；用户和音乐模块返回契约另据已读过程代码核对。歌单、评论、资料和统计模块尚未逐条读取完整定义，因此其结果结构明确标为待核对，不据过程名推测列名。
-> 代码已编写不等于已安装或已运行通过。本轮未连接数据库，未修改 SQL。
+> 2026-11-29更新：已修复13处事务检查，在MySQL 8.4.13安装12张表、49个过程、8个触发器及3个额外索引。v1 HTTP接口已实现并在独立测试库完成集成验证；开发库未插入测试数据。本文原有“待核对”标记仍仅表示旧SQL逐项返回契约的核对范围，稳定HTTP字段以API规范为准。实际证据见 [后端说明](backend/README.md)。
 
 ## 1. 交接范围与安装
 
-数据库名：shiyin；README 标注目标 MySQL 8.0.46。47 个过程按用户 5、音乐 12、歌单收藏 12、评论 3、资料 11、统计 4 划分。
+数据库名：shiyin；原始目标MySQL 8.0.46，当前本地实例MySQL 8.4.13。原47个过程按用户5、音乐12、歌单收藏12、评论3、资料11、统计4划分，09额外提供2个过程，总计49个。后端连接统一使用UTC，SQL DATETIME按UTC解释并序列化为带时区时间。
 
 先运行 SELECT VERSION()，核对表、过程与触发器是否已存在。schema.sql 只包含 USE shiyin 和 CREATE TABLE，数据库需预先存在。字符集、排序规则、引擎未在 schema 中显式指定，初始化时需核对 InnoDB 与 utf8mb4 等实际设置。
 
-首次安装顺序：schema.sql → 01_triggers.sql → 02_users.sql → 03_tracks.sql → 04_playlists.sql → 05_comments.sql → 06_catalog.sql → 07_statistics.sql。08_indexes.sql 在 SHOW INDEX 确认无等效索引后按需执行。
+首次安装顺序：schema.sql → 01_triggers.sql → 02_users.sql → 03_tracks.sql → 04_playlists.sql → 05_comments.sql → 06_catalog.sql → 07_statistics.sql → 09_api_extensions.sql。08_indexes.sql在确认无等效索引后执行；后端初始化命令面向全新库，按01～09顺序安装。
 
-MySQL 命令行示例（仅用于新测试库的首次安装，先处理第 9 节已知兼容问题）：
+MySQL 命令行示例（仅用于新库的首次安装；事务兼容修正见第 9 节）：
 
 ```sql
 SELECT VERSION();
@@ -25,6 +25,7 @@ SOURCE D:/my_database/shiyin/sql/backend/04_playlists.sql;
 SOURCE D:/my_database/shiyin/sql/backend/05_comments.sql;
 SOURCE D:/my_database/shiyin/sql/backend/06_catalog.sql;
 SOURCE D:/my_database/shiyin/sql/backend/07_statistics.sql;
+SOURCE D:/my_database/shiyin/sql/backend/09_api_extensions.sql;
 ```
 
 已有业务表不要重新执行 schema；对象已存在不要重复安装或自动 DROP。文件改名不代表需要重装数据库对象，升级应给出明确迁移方案。脚本含 DELIMITER 客户端指令；应用连接不能把整份脚本直接当作一条 SQL 执行。
@@ -904,26 +905,27 @@ HTTP 请求不携带数据库密码、密码哈希、任意音频本机路径或
 
 核对对象使用 SHOW CREATE TABLE / SHOW CREATE PROCEDURE / SHOW CREATE TRIGGER；核对索引使用 SHOW INDEX。测试必须用隔离测试库。将实际验证结果记录为“环境、调用、预期、实际结果”，不要用代码静态存在代替运行证据。
 
-## 8. 需要补充或冻结的 SQL 契约
+## 8. API所需补充能力的当前实现
 
-以下是后续需求，不是已经存在的过程：
+以下能力已按v1契约补齐，不要求每项新增一个过程：
 
-- 歌手、专辑、标签的列表/搜索与详情，供上传选择和后台列表使用。
-- 完整音乐详情（基础信息、歌手、标签、专辑等）；音乐公开详情、上传者详情、管理员详情的可见字段需分别约定。
-- 完整当前用户资料查询；登录查询目前不返回邮箱、昵称、简介。
-- 管理员按全部状态浏览音乐；现有专用管理列表仅含 pending。
-- 用户删除自己上传音乐：若保留选题目标，需要补权限入口，当前 sp_delete_track 仅管理员可用。
-- 完整上传的事务入口：当前 sp_upload_track 只写基础记录，多个独立 CALL 无法保证基础记录与全部关联整体回滚。
-- 列表分页、稳定排序和总数契约。不要先取全量结果再将应用切片作为长期方案。
-- 歌单、评论、资料、统计模块全部返回列、SQL NULL、错误方式和影响行数语义，核对后再冻结 HTTP JSON 示例。
+- 歌手、专辑、标签的列表/搜索/详情由 `backend/api/catalog/` 的参数化SQL实现。
+- 完整音乐详情、公开/本人/管理员的可见性及关联字段由 `backend/api/tracks/` 实现。
+- 完整当前用户资料查询已由后端 `backend/api/accounts/queries.py` 使用参数化原生 SELECT 补齐，供注册、登录和 `/me` 构造稳定 JSON；现有登录过程仍只返回验密所需列，密码哈希不对外输出。
+- 管理员全状态音乐列表已用参数化SQL实现，不限制为pending。
+- 普通用户自行删除音乐和音频替换不在本版API范围；sp_delete_track仍仅管理员可用。
+- 完整上传使用09的 `sp_upload_track_full`：输入actor、曲名、时长、路径、哈希、可空专辑、歌手JSON数组、标签JSON数组，提交后返回track_id。基础行和关联在单一事务中写入。
+- 评论创建使用09的 `sp_add_comment_returning(actor, track, content)`，提交后返回comment_id，以便返回新评论完整结构；旧过程不变。
+- 列表在SQL层执行同一筛选条件的分页和计数，并加编号稳定排序；不先取全量再切片。
+- HTTP字段、NULL、错误、幂等关系和影响行数的语义已在API规范冻结，并由后端转换和测试，不直接透传SELECT *。
 
 每个新增/变更入口由 SQL 负责人维护：签名、权限、允许 NULL、返回列、错误、事务边界、至少一组正常与失败样例；前后端共同确认后更新文档。
 
 ## 9. 当前已知问题与注意事项
 
-1. 音乐模块使用 @@session.in_transaction；该系统变量不属于目标 MySQL 8.0 的同名系统变量接口，需修复兼容性后再安装。不要因为 MariaDB 支持就认为 MySQL 可用。本文未修改 SQL。
+1. 已修复：音乐、歌单、评论模块13处 `@@session.in_transaction` 检查替换为 `SET TRANSACTION READ WRITE`，位于内部回滚处理器之前。MySQL 8.4.13 已验证：已有事务时报1568，不提交或回滚调用方事务；参数与过程数量未变。旧库不会自动更新已安装过程，升级需单独审查迁移；尚未在 MySQL 8.0 实例执行本次修正。
 2. 当前各写过程事务前置检查不统一。后端不能依赖“所有过程都会主动拒绝嵌套事务”，必须在调用入口统一管理连接事务状态。
-3. 管理员注销后审核人编号可以为空；当前 UPDATE 触发器又要求 approved/rejected 有有效管理员。需验证后续更新路径；重新提交 pending 可清空审核信息，但不应自动覆盖历史状态掩盖问题。
+3. 管理员注销后审核人编号可以为空。已验证公开历史记录保留、本人详情显示已注销审核人、其他管理员仍可下架；本版元信息修改使用full过程重新待审。旧基础修改过程的无变化更新等未公开路径仍需另行核对，不自动覆盖历史状态掩盖问题。
 4. 音乐全量修改过程会无条件重新待审，即使最终信息相同；基础修改仅在触发器比较的字段改变时重新待审。
 5. 用户名上限 7 字符、邮箱上限 50 字符是当前实现限制；前端、后端、表与过程必须一致。扩容需要同时修改相关签名和结构。
 6. 审核通过暂不强制歌手/标签非空。需要更改时，先确认规则，再修改审核入口并测试。

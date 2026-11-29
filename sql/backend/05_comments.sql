@@ -2,13 +2,12 @@ USE shiyin;
 -- 按功能分组的存储过程。安装一次后通过CALL调用，不会自动调用业务功能。
 -- p_actor必须由后端从登录会话获取，不能相信客户端传入的编号。
 -- 写入过程独立管理事务，请勿在已有事务中调用。
+-- SET TRANSACTION 必须位于内部回滚处理器之前；已有事务时报1568且不回滚调用方。
 DELIMITER $$
 
 CREATE PROCEDURE sp_add_comment(IN p_actor INT, IN p_track INT, IN p_content TEXT)
 BEGIN
-    IF @@session.in_transaction = 1 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '请在已有事务外调用此过程';
-    END IF;
+    SET TRANSACTION READ WRITE;
     BEGIN
         DECLARE v_status VARCHAR(16) DEFAULT NULL;
         DECLARE EXIT HANDLER FOR SQLEXCEPTION

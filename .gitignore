@@ -12,6 +12,10 @@
 __pycache__/
 *.pyc
 *.log
+.venv/
+backend/.runtime/
+.ruff_cache/
+.pytest_cache/
 Thumbs.db
 Desktop.ini
 
