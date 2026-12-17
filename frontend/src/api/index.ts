@@ -1,4 +1,4 @@
-import { createClient, HttpError, type Fetcher } from './client'
+import { createClient, HttpError, uploadWithProgress, type Fetcher } from './client'
 import { createMockTransport } from '../mocks/transport'
 import type {
   AlbumDto,
@@ -17,12 +17,15 @@ import type {
 import type { Artwork, CommentView, MusicApi, PlaylistView, TrackView, User } from '../types'
 
 export const isMock = import.meta.env.VITE_API_MODE !== 'http'
+export const privateSite = import.meta.env.VITE_PRIVATE_SITE === 'true'
 const mock = isMock ? createMockTransport(window.localStorage) : null
 const base = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
 const origin = new URL(base, window.location.origin).origin
-const client = createClient(mock?.fetcher ?? window.fetch.bind(window), base, () =>
-  window.dispatchEvent(new Event('shiyin:auth-required')),
-)
+let clearAdapterUser: (() => void) | null = null
+const client = createClient(mock?.fetcher ?? window.fetch.bind(window), base, () => {
+  clearAdapterUser?.()
+  window.dispatchEvent(new Event('shiyin:auth-required'))
+}, mock ? undefined : uploadWithProgress)
 
 export function createMusicAdapter(
   fetcher: Fetcher,
@@ -32,18 +35,27 @@ export function createMusicAdapter(
     reset?: () => Promise<void>
   } = {},
 ): MusicApi {
-  return adapt(
-    createClient(fetcher, options.base || '/api/v1'),
+  let clear: (() => void) | null = null
+  const result = adapt(
+    createClient(fetcher, options.base || '/api/v1', () => clear?.()),
     options.resolveAudio || ((url) => url),
     options.reset,
+    (fn) => {
+      clear = fn
+    },
   )
+  return result
 }
 function adapt(
   http: ReturnType<typeof createClient>,
   resolveAudio: (url: string) => string,
   reset?: () => Promise<void>,
+  registerClear?: (fn: () => void) => void,
 ): MusicApi {
   let user: User | null = null
+  registerClear?.(() => {
+    user = null
+  })
   const toUser = (u: UserDto): User => ({
     id: u.id,
     username: u.username,
@@ -68,10 +80,12 @@ function adapt(
     durationSeconds: t.duration_seconds,
     status: t.status,
     audioUrl: t.audio_url || t.preview_url ? resolveAudio(t.audio_url || t.preview_url!) : '',
+    coverUrl: t.cover_url ? resolveAudio(t.cover_url) : undefined,
     createdAt: t.created_at,
+    review: t.review ?? null,
     reviewComment: t.review?.comment ?? null,
     canEdit: !!user && user.id === t.uploader.id,
-    artwork: artwork(t.id),
+    artwork: artwork(t.album?.id ?? t.id),
   })
   const toList = (p: PlaylistDto): PlaylistView => ({
     id: p.id,
@@ -80,11 +94,12 @@ function adapt(
     isPublic: p.is_public,
     creatorId: p.creator.id || 0,
     creator: { id: p.creator.id, name: p.creator.display_name },
+    coverUrl: p.cover_url ? resolveAudio(p.cover_url) : undefined,
     createdAt: p.created_at,
     entries: [],
     artwork: artwork(p.id),
-    favoriteCount: null,
-    visibleTrackCount: null,
+    favoriteCount: p.favorite_count ?? null,
+    visibleTrackCount: p.visible_track_count ?? null,
     isFavorite: p.is_favorited ?? false,
     canEdit: p.can_edit ?? user?.id === p.creator.id,
     canDelete: p.can_delete ?? (!!user && (user.id === p.creator.id || user.role === 'admin')),
@@ -190,6 +205,10 @@ function adapt(
       if (query.title) q.set('name', query.title)
       if (query.artist) q.set('artist', query.artist)
       if (query.tagId) q.set('tag_id', String(query.tagId))
+      if (query.tagIds?.length) q.set('tag_ids', query.tagIds.join(','))
+      if (query.artistId) q.set('artist_id', String(query.artistId))
+      if (query.albumId) q.set('album_id', String(query.albumId))
+      if (query.sort) q.set('sort', query.sort)
       const data = await http.request<WirePage<TrackDto>>(`/tracks?${q}`)
       return {
         items: data.items.map(toTrack),
@@ -198,6 +217,14 @@ function adapt(
         total: data.pagination.total,
       }
     },
+    async getArtist(id) {
+      const { artist } = await http.request<{ artist: ArtistDto }>(`/artists/${id}`)
+      return { id: artist.id, name: artist.name, bio: artist.bio || '' }
+    },
+    async getAlbum(id) {
+      const { album } = await http.request<{ album: AlbumDto }>(`/albums/${id}`)
+      return { id: album.id, name: album.name, bio: album.bio, releaseDate: album.release_date, artistIds: album.artists.map(({ id }) => id) }
+    },
     async getTrack(id, scope = 'public') {
       const path = scope === 'owned' ? '/me' : scope === 'admin' ? '/admin' : ''
       return toTrack((await http.request<{ track: TrackDto }>(`${path}/tracks/${id}`)).track)
@@ -205,7 +232,7 @@ function adapt(
     async getMyTracks() {
       return (await all<TrackDto>('/me/tracks')).map(toTrack)
     },
-    async saveTrack(draft, id) {
+    async saveTrack(draft, id, onUploadProgress) {
       if (id !== undefined)
         return toTrack(
           (
@@ -228,17 +255,30 @@ function adapt(
       form.append('tag_ids', JSON.stringify(draft.tagIds))
       if (draft.albumId !== null) form.append('album_id', String(draft.albumId))
       return toTrack(
-        (await http.request<{ track: TrackDto }>('/tracks', { method: 'POST', body: form })).track,
+        (await http.request<{ track: TrackDto }>('/tracks', { method: 'POST', body: form, onUploadProgress })).track,
       )
     },
-    async getPlaylists() {
+    async getPlaylists(limit?: number) {
       const hot = await http.request<{ items: HotPlaylistDto[] }>('/playlists/hot')
-      return Promise.all(
-        hot.items.map(async (h) => ({
+      const targets = limit ? hot.items.slice(0, limit) : hot.items
+      const settled = await Promise.allSettled(
+        targets.map(async (h) => ({
           ...toList((await http.request<{ playlist: PlaylistDto }>(`/playlists/${h.id}`)).playlist),
           favoriteCount: h.favorite_count,
         })),
       )
+      const items: PlaylistView[] = []
+      let firstError: unknown = null
+      for (const result of settled) {
+        if (result.status === 'fulfilled') items.push(result.value)
+        else if (
+          !(result.reason instanceof HttpError && result.reason.status === 404) &&
+          firstError === null
+        )
+          firstError = result.reason
+      }
+      if (!items.length && firstError) throw firstError
+      return items
     },
     async getPlaylist(id) {
       const [detail, entries] = await Promise.all([
@@ -259,6 +299,7 @@ function adapt(
     async getFavorites() {
       return (await all<FavoriteDto>('/me/favorites')).map((f) => ({
         ...toList(f.playlist),
+        favoritedAt: f.favorited_at,
         isFavorite: true,
       }))
     },
@@ -311,6 +352,12 @@ function adapt(
         body: { track_a_id: trackId, track_b_id: b.id },
       })
     },
+    async changePlaylistTracks(id, action, ids, previous) {
+      await http.request(`/playlists/${id}/tracks/batch`, {
+        method: 'POST',
+        body: { action, track_ids: ids, ...(previous ? { previous } : {}) },
+      })
+    },
     async getComments(trackId) {
       return (await all<CommentDto>(`/tracks/${trackId}/comments`)).map((c) =>
         toComment(c, trackId),
@@ -354,5 +401,8 @@ export const api = adapt(
   client,
   (url) => (mock ? mock.resolveAudio(url) : new URL(url, origin).href),
   mock?.reset,
+  (fn) => {
+    clearAdapterUser = fn
+  },
 )
 export { HttpError }

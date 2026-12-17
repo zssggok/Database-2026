@@ -17,6 +17,7 @@
     "format": "prettier --write ."
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "@lucide/vue": "^1.83.0",
     "@vue/devtools-api": "^8.0.0",
     "pinia": "^4.1.0",

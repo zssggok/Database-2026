@@ -51,6 +51,9 @@ def database_error(exception):
             "只能添加审核通过的音乐": ApiError("INVALID_STATE", "音乐状态已变化", 409),
             "只能评论审核通过的音乐": ApiError("INVALID_STATE", "音乐状态已变化", 409),
             "歌单位置超过INT上限": ApiError("INVALID_STATE", "歌单曲目数量已达上限", 409),
+            "批量曲目已经存在": ApiError("TRACK_ALREADY_IN_PLAYLIST", "所选音乐已有曲目在歌单中", 409),
+            "批量排序状态已变化": ApiError("CONFLICT", "可播放曲目已变化，请刷新歌单后重试", 409),
+            "批量曲目不可用": ApiError("NOT_FOUND", "所选音乐不存在或不可播放", 404),
         }
         if exception.args[1] in known_signals:
             return known_signals[exception.args[1]]

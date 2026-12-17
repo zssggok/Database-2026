@@ -30,7 +30,9 @@ class DatabaseIntegrationCase(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        admin_file = Path(settings.BASE_DIR) / ".env.admin"
+        admin_file = Path(
+            os.environ.get("SHIYIN_TEST_ADMIN_FILE") or Path(settings.BASE_DIR) / ".env.admin"
+        )
         if not admin_file.exists():
             raise RuntimeError("集成测试需要本地 .env.admin 管理配置，不会使用开发库执行写测试。")
         config = dotenv_values(admin_file)

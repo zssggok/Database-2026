@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { vServerErrors } from '../composables/serverErrors'
-const serverError = ref<unknown>(null)
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { vServerErrors } from '../composables/serverErrors'
 import { api, isMock } from '../api'
 import { useResource } from '../composables/useResource'
 import { useActions } from '../composables/useActions'
 import { useAuthStore } from '../stores/auth'
 import { usePlayerStore } from '../stores/player'
 import { useUiStore } from '../stores/ui'
-import { date, duration, statusNames, errorMessage } from '../lib/format'
+import { ambientStyle, date, duration, statusNames, errorMessage, trackCover } from '../lib/format'
 import AppIcon from '../components/AppIcon.vue'
 import CoverArt from '../components/CoverArt.vue'
 import ResourceState from '../components/ResourceState.vue'
+const serverError = ref<unknown>(null)
 const route = useRoute(),
   router = useRouter(),
   auth = useAuthStore(),
@@ -32,6 +32,10 @@ const track = useResource(() => api.getTrack(id.value, scope.value), [id, scope]
 const content = ref(''),
   busy = ref(false),
   formError = ref('')
+const reviewTime = computed(() => {
+  const value = track.data.value?.review?.reviewed_at
+  return value ? new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : ''
+})
 async function submit() {
   if (!requireAuth() || busy.value) return
   busy.value = true
@@ -41,7 +45,7 @@ async function submit() {
     await api.addComment(id.value, content.value)
     content.value = ''
     ui.changed()
-    ui.notify('你的声音，已被听见')
+    ui.notify('评论已发布')
   } catch (e) {
     serverError.value = e
     formError.value = errorMessage(e)
@@ -50,7 +54,7 @@ async function submit() {
   }
 }
 async function remove(commentId: number) {
-  if (await ui.confirm('删除这条评论？', '删除后将无法恢复。'))
+  if (await ui.confirm('删除这条评论？', '删除后无法恢复'))
     await perform(() => api.deleteComment(commentId), '评论已删除')
 }
 </script>
@@ -59,16 +63,20 @@ async function remove(commentId: number) {
     <AppIcon name="ChevronLeft" :size="16" />返回</button
   ><ResourceState :loading="track.loading.value" :error="track.error.value" @retry="track.load"
     ><template v-if="track.data.value"
-      ><section class="detail-hero">
-        <CoverArt class="detail-cover" :variant="track.data.value.artwork" />
+      ><section class="detail-hero ambient-hero" :style="ambientStyle(track.data.value.artwork, trackCover(track.data.value))">
+        <CoverArt class="detail-cover" :variant="track.data.value.artwork" :seed="trackCover(track.data.value)" :src="track.data.value.coverUrl" />
         <div class="detail-copy">
           <p class="eyebrow">{{ scope === 'owned' ? '我的音乐' : 'SINGLE / 音乐详情' }}</p>
           <h1>{{ track.data.value.title }}</h1>
           <p class="detail-artists">
-            {{ track.data.value.artists.map((a) => a.name).join(' / ') || '未填写歌手' }}
+            <template v-for="(artist, index) in track.data.value.artists" :key="artist.id">
+              <span v-if="index"> / </span><RouterLink :to="`/artists/${artist.id}`">{{ artist.name }}</RouterLink>
+            </template>
+            <span v-if="!track.data.value.artists.length">未填写歌手</span>
           </p>
           <div class="detail-meta">
-            <span>{{ track.data.value.album?.name || '单曲' }}</span><span>{{
+            <RouterLink v-if="track.data.value.album" :to="`/albums/${track.data.value.album.id}`">{{ track.data.value.album.name }}</RouterLink>
+            <span v-else>单曲</span><span>{{
               duration(track.data.value.durationSeconds)
             }}</span
             ><span class="status" :class="`status-${track.data.value.status}`">{{
@@ -92,16 +100,26 @@ async function remove(commentId: number) {
               @click="requireAuth() && (ui.trackToAdd = id)"
             >
               <AppIcon name="ListPlus" :size="18" />加入歌单</button
-            ><RouterLink v-if="track.data.value.canEdit" :to="`/upload/${id}`" class="button ghost"
+            ><RouterLink
+              v-if="track.data.value.canEdit && !(scope === 'owned' && track.data.value.status === 'rejected')"
+              :to="`/upload/${id}`"
+              class="button ghost"
               ><AppIcon name="Pencil" :size="16" />编辑资料</RouterLink
             >
           </div>
         </div>
       </section>
-      <p v-if="isMock" class="subtle-note">本页为原创演示音乐，音频为本地合成的试听片段。</p>
-      <div v-if="track.data.value.reviewComment" class="notice">
-        <strong>审核意见</strong>
-        <p>{{ track.data.value.reviewComment }}</p>
+      <p v-if="isMock" class="subtle-note">当前为演示模式，音频为本地合成试听片段</p>
+      <div v-if="scope === 'owned' || reviewTime || track.data.value.reviewComment" class="notice">
+        <strong>审核状态：{{ statusNames[track.data.value.status] }}</strong>
+        <p v-if="reviewTime">审核时间：<time :datetime="track.data.value.review?.reviewed_at">{{ reviewTime }}</time></p>
+        <p v-if="track.data.value.reviewComment">审核意见：{{ track.data.value.reviewComment }}</p>
+        <p v-if="scope === 'owned' && track.data.value.status === 'pending'">审核通过后，曲目会出现在公开曲库。</p>
+        <RouterLink
+          v-if="scope === 'owned' && track.data.value.canEdit && track.data.value.status === 'rejected'"
+          :to="`/upload/${id}`"
+          class="button secondary"
+        >修改资料并重新提交</RouterLink>
       </div>
       <div class="detail-information">
         <span>上传者：{{ track.data.value.uploader.name }}</span
@@ -110,7 +128,7 @@ async function remove(commentId: number) {
       <section class="comments-section">
         <div class="section-heading">
           <h2>
-            听完，想说些什么？ <span class="count">{{ comments.data.value?.length || 0 }}</span>
+            评论区 <span class="count">{{ comments.data.value?.length || 0 }}</span>
           </h2>
         </div>
         <form
@@ -127,7 +145,7 @@ async function remove(commentId: number) {
             rows="3"
             maxlength="1000"
             required
-            placeholder="分享此刻的心情，或是这首歌的故事…"
+            placeholder="写下你的评论…"
           />
           <div class="comment-form-footer">
             <span class="muted">{{ content.length }} / 1000</span
@@ -138,19 +156,19 @@ async function remove(commentId: number) {
           <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>
         </form>
         <div v-else-if="!auth.user" class="login-prompt">
-          <p>登录后，和大家交换一段心情。</p>
+          <p>登录后即可发表评论</p>
           <RouterLink
             :to="{ path: '/login', query: { next: route.fullPath } }"
             class="button secondary"
             >去登录</RouterLink
           >
         </div>
-        <p v-else class="notice">音乐尚未公开，暂时不能新增评论。</p>
+        <p v-else class="notice">该音乐尚未公开，暂不支持新增评论</p>
         <ResourceState
           :loading="comments.loading.value"
           :error="comments.error.value"
           :empty="!comments.data.value?.length"
-          message="还没有评论，来留下第一段心情吧"
+          message="暂无评论"
           @retry="comments.load"
           ><article v-for="c in comments.data.value" :key="c.id" class="comment-item">
             <span class="avatar pale">{{ c.author.name.slice(0, 1) }}</span>

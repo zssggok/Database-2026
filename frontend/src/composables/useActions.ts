@@ -9,7 +9,7 @@ export function useActions() {
     ui = useUiStore()
   function requireAuth() {
     if (auth.user) return true
-    ui.notify('登录后就可以继续操作了', 'info')
+    ui.notify('请先登录后再操作', 'info')
     void router.push({ path: '/login', query: { next: route.fullPath } })
     return false
   }

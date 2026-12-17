@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { vServerErrors } from '../composables/serverErrors'
-const serverError = ref<unknown>(null)
-import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { vServerErrors } from '../composables/serverErrors'
 import { api, isMock } from '../api'
 import { useResource } from '../composables/useResource'
+import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { errorMessage } from '../lib/format'
 import AppIcon from '../components/AppIcon.vue'
 import ResourceState from '../components/ResourceState.vue'
+const serverError = ref<unknown>(null)
 const route = useRoute(),
   router = useRouter(),
+  auth = useAuthStore(),
   ui = useUiStore(),
   id = computed(() => (route.params.id ? Number(route.params.id) : undefined))
 const catalog = useResource(() => api.getCatalog()),
@@ -18,17 +20,46 @@ const catalog = useResource(() => api.getCatalog()),
   artistIds = ref<number[]>([]),
   tagIds = ref<number[]>([]),
   albumId = ref<number | null>(null),
+  artistQuery = ref(''),
+  albumQuery = ref(''),
+  tagQuery = ref(''),
   file = ref<File>(),
   preview = ref(''),
+  uploadProgress = ref<number | null>(null),
   busy = ref(false),
   error = ref(''),
   loading = ref(false),
   loadError = ref('')
+const filteredArtists = computed(() => {
+  const list = catalog.data.value?.artists || []
+  const q = artistQuery.value.trim().toLowerCase()
+  return q ? list.filter((a) => a.name.toLowerCase().includes(q)) : list
+})
+const selectedArtists = computed(() =>
+  (catalog.data.value?.artists || []).filter((a) => artistIds.value.includes(a.id)),
+)
+const filteredAlbums = computed(() => {
+  const list = catalog.data.value?.albums || []
+  const q = albumQuery.value.trim().toLowerCase()
+  if (!q) return list
+  return list.filter((a) => a.id === albumId.value || a.name.toLowerCase().includes(q))
+})
+const filteredTags = computed(() => {
+  const list = catalog.data.value?.tags || []
+  const q = tagQuery.value.trim().toLowerCase()
+  return q ? list.filter((g) => g.name.toLowerCase().includes(q)) : list
+})
+function removeArtist(artistId: number) {
+  artistIds.value = artistIds.value.filter((x) => x !== artistId)
+}
 async function load() {
   title.value = ''
   artistIds.value = []
   tagIds.value = []
   albumId.value = null
+  artistQuery.value = ''
+  albumQuery.value = ''
+  tagQuery.value = ''
   file.value = undefined
   if (preview.value) URL.revokeObjectURL(preview.value)
   preview.value = ''
@@ -51,27 +82,33 @@ async function load() {
   }
 }
 watch(id, () => void load(), { immediate: true })
-function choose(event: Event) {
-  const input = event.target as HTMLInputElement
-  const selected = input.files?.[0]
+function selectAudio(files?: FileList | null) {
+  if (busy.value || !files?.length) return
   error.value = ''
   serverError.value = null
   if (preview.value) URL.revokeObjectURL(preview.value)
   preview.value = ''
   file.value = undefined
-  if (!selected) return
+  const selected = files[0]
+  if (files.length !== 1 || !selected) {
+    error.value = '每次请选择一个音频文件'
+    return
+  }
   if (!/\.(mp3|flac|wav)$/i.test(selected.name)) {
     error.value = '请选择 MP3、FLAC 或 WAV 音频'
-    input.value = ''
     return
   }
   if (!selected.size || selected.size > 52428800) {
     error.value = '音频必须大于 0，且不超过 50 MiB'
-    input.value = ''
     return
   }
   file.value = selected
   preview.value = URL.createObjectURL(selected)
+}
+function choose(event: Event) {
+  const input = event.target as HTMLInputElement
+  selectAudio(input.files)
+  input.value = ''
 }
 async function submit() {
   if (busy.value) return
@@ -80,6 +117,7 @@ async function submit() {
     return
   }
   busy.value = true
+  uploadProgress.value = null
   error.value = ''
   serverError.value = null
   try {
@@ -92,6 +130,7 @@ async function submit() {
         file: file.value,
       },
       id.value,
+      (percent) => { uploadProgress.value = percent },
     )
     ui.changed()
     ui.notify(id.value ? '资料已更新，音乐重新进入待审核' : '已提交，等待审核')
@@ -101,6 +140,7 @@ async function submit() {
     error.value = errorMessage(e)
   } finally {
     busy.value = false
+    uploadProgress.value = null
   }
 }
 onBeforeUnmount(() => {
@@ -114,10 +154,10 @@ function retry() {
 <template>
   <section class="page-intro">
     <div>
-      <p class="eyebrow">SHARE YOUR SOUND</p>
-      <h1>{{ id ? '编辑音乐资料' : '把你的声音，分享出来' }}</h1>
+      <p class="eyebrow">UPLOAD TRACK</p>
+      <h1>{{ id ? '编辑音乐资料' : '上传音乐' }}</h1>
       <p class="muted">
-        {{ id ? '更新资料后，音乐会重新进入待审核状态。' : '每一段旋律，都值得被认真听见。' }}
+        {{ id ? '更新资料后将重新进入待审核状态' : '上传音频文件并填写基本资料，审核通过后公开播放' }}
       </p>
     </div>
   </section>
@@ -128,17 +168,18 @@ function retry() {
     ><form v-server-errors="serverError" class="upload-layout" @submit.prevent="submit">
       <section class="panel upload-form">
         <template v-if="!id"
-          ><h2>选择你的音频</h2>
-          <label class="upload-dropzone" :class="{ chosen: !!file }"
+          ><h2>上传音频文件</h2>
+          <label class="upload-dropzone" :class="{ chosen: !!file }" @dragover.prevent @drop.prevent="selectAudio($event.dataTransfer?.files)"
             ><input
               type="file"
               name="audio"
               accept=".mp3,.flac,.wav,audio/mpeg,audio/flac,audio/wav"
               aria-label="选择音频文件"
+              :disabled="busy"
               @change="choose"
             /><span class="upload-symbol"
               ><AppIcon :name="file ? 'Check' : 'Upload'" :size="28" /></span
-            ><strong>{{ file?.name || '点击选择音频文件' }}</strong
+            ><strong>{{ file?.name || '拖入音频文件，或点击选择' }}</strong
             ><span>{{
               file
                 ? `${(file.size / 1024 / 1024).toFixed(2)} MiB · 点击可重新选择`
@@ -148,11 +189,12 @@ function retry() {
             v-if="preview"
             :src="preview"
             controls
+            preload="metadata"
             class="file-preview"
             aria-label="本地音频预览" />
           <div class="form-divider"
         /></template>
-        <h2>告诉我们，关于这首音乐</h2>
+        <h2>音乐资料</h2>
         <label class="field"
           >曲名 <span class="required">*</span
           ><input
@@ -160,13 +202,35 @@ function retry() {
             name="name"
             required
             maxlength="100"
-            placeholder="为这首音乐写下名字"
+            placeholder="输入曲名"
         /></label>
         <fieldset class="field">
-          <legend>歌手 <span class="optional">可多选</span></legend>
-          <div class="option-chips">
+          <legend>
+            歌手 <span class="optional">可多选（已选 {{ artistIds.length }} 位）</span>
+          </legend>
+          <div class="picker-search">
+            <AppIcon name="Search" :size="15" /><input
+              v-model="artistQuery"
+              type="search"
+              aria-label="检索歌手"
+              maxlength="100"
+              placeholder="输入歌手名快速检索…"
+            />
+          </div>
+          <div v-if="selectedArtists.length" class="selected-chips" aria-label="已选歌手">
+            <button
+              v-for="a in selectedArtists"
+              :key="a.id"
+              type="button"
+              class="selected-chip"
+              @click="removeArtist(a.id)"
+            >
+              {{ a.name }}<AppIcon name="X" :size="13" />
+            </button>
+          </div>
+          <div v-if="filteredArtists.length" class="option-chips option-chips-scroll">
             <label
-              v-for="a in catalog.data.value?.artists"
+              v-for="a in filteredArtists"
               :key="a.id"
               :class="{ checked: artistIds.includes(a.id) }"
               ><input v-model="artistIds" name="artist_ids" type="checkbox" :value="a.id" />{{
@@ -174,20 +238,47 @@ function retry() {
               }}</label
             >
           </div>
+          <p v-else class="muted picker-empty">
+            未找到匹配的歌手；若库中暂未收录，可先留空提交并联系管理员补充<template
+              v-if="auth.user?.role === 'admin'"
+              >（<RouterLink to="/admin/catalog">前往基础资料新增</RouterLink>）</template
+            >
+          </p>
         </fieldset>
-        <label class="field"
-          >所属专辑<select v-model="albumId" name="album_id">
+        <div class="field">
+          <label class="field-inline-label" for="upload-album">所属专辑</label>
+          <div class="picker-search">
+            <AppIcon name="Search" :size="15" /><input
+              v-model="albumQuery"
+              type="search"
+              aria-label="检索专辑"
+              maxlength="100"
+              placeholder="输入专辑名筛选下拉列表…"
+            />
+          </div>
+          <select id="upload-album" v-model="albumId" name="album_id">
             <option :value="null">单曲，暂无专辑</option>
-            <option v-for="a in catalog.data.value?.albums" :key="a.id" :value="a.id">
+            <option v-for="a in filteredAlbums" :key="a.id" :value="a.id">
               {{ a.name }}
             </option>
-          </select></label
-        >
+          </select>
+        </div>
         <fieldset class="field">
-          <legend>音乐标签 <span class="optional">可多选</span></legend>
-          <div class="option-chips">
+          <legend>
+            音乐标签 <span class="optional">可多选（已选 {{ tagIds.length }} 个）</span>
+          </legend>
+          <div class="picker-search">
+            <AppIcon name="Search" :size="15" /><input
+              v-model="tagQuery"
+              type="search"
+              aria-label="检索标签"
+              maxlength="50"
+              placeholder="输入标签名快速检索…"
+            />
+          </div>
+          <div v-if="filteredTags.length" class="option-chips option-chips-scroll">
             <label
-              v-for="g in catalog.data.value?.tags"
+              v-for="g in filteredTags"
               :key="g.id"
               :class="{ checked: tagIds.includes(g.id) }"
               ><input v-model="tagIds" name="tag_ids" type="checkbox" :value="g.id" />{{
@@ -195,7 +286,16 @@ function retry() {
               }}</label
             >
           </div>
+          <p v-else class="muted picker-empty">未找到匹配的标签</p>
         </fieldset>
+        <p v-if="id" class="notice">保存后会重新进入待审核，审核通过前暂停公开播放。</p>
+        <div v-if="busy && !id" role="status">
+          <span>{{ isMock ? '正在处理音频…' : uploadProgress === 100 ? '音频已发送，正在等待服务器处理…' : '正在上传音频…' }}</span>
+          <template v-if="uploadProgress !== null">
+            <progress aria-label="音频上传进度" :value="uploadProgress" max="100" />
+            <span>{{ uploadProgress }}%</span>
+          </template>
+        </div>
         <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <div class="button-row">
           <button class="button primary" :disabled="busy">
@@ -208,14 +308,14 @@ function retry() {
       </section>
       <aside class="upload-tips">
         <AppIcon name="Headphones" :size="30" />
-        <h3>分享之前的小提醒</h3>
-        <p>请分享你拥有相应权利的音频，并填写准确资料。</p>
-        <p>歌手与标签目前均可留空；专辑可选择单曲。</p>
-        <p>提交后先进入待审核，通过后大家就能搜索、播放和加入歌单。</p>
-        <p v-if="id">本版仅修改曲名及关联资料，音频替换与自行删除暂不提供。</p>
+        <h3>上传说明</h3>
+        <p>请上传拥有合法权限的音频，并填写准确资料</p>
+        <p>歌手、专辑与标签由管理员统一维护，暂未收录时可先留空提交</p>
+        <p>提交后进入待审核，通过后即可公开检索、播放和加入歌单</p>
+        <p v-if="id">当前版本仅支持修改曲名和关联资料，暂不支持替换音频或自行删除</p>
         <div v-if="isMock" class="demo-explanation">
           <strong>当前为演示模式</strong>
-          <p>资料保存在本地演示数据中，所选音频仅在当前页面会话内试听，不会上传到服务器。</p>
+          <p>资料仅保存在本地浏览器演示数据中，音频不会上传至服务器</p>
         </div>
       </aside>
     </form></ResourceState

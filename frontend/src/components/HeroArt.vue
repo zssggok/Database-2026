@@ -1,57 +1,105 @@
+<script setup lang="ts">
+import { usePlayerStore } from '../stores/player'
+const player = usePlayerStore()
+</script>
 <template>
-  <svg class="hero-art" viewBox="0 0 480 270" aria-hidden="true">
+  <svg class="hero-art" viewBox="0 0 480 280" aria-hidden="true">
     <defs>
-      <linearGradient id="hero-sky" x2="1" y2="1">
-        <stop stop-color="#c0def8" />
-        <stop offset="1" stop-color="#eaf5ff" />
+      <linearGradient id="hero-sleeve-grad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="var(--hero-sleeve-a, #93c5fd)" />
+        <stop offset="55%" stop-color="var(--hero-sleeve-b, #dbeafe)" />
+        <stop offset="100%" stop-color="var(--hero-sleeve-c, #e0e7ff)" />
       </linearGradient>
+      <radialGradient id="hero-disc-sheen" cx="35%" cy="25%" r="75%">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+        <stop offset="45%" stop-color="#ffffff" stop-opacity="0.02" />
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.32" />
+      </radialGradient>
+      <radialGradient id="hero-orb" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="var(--hero-orb, #60a5fa)" stop-opacity="0.36" />
+        <stop offset="100%" stop-color="var(--hero-orb, #60a5fa)" stop-opacity="0" />
+      </radialGradient>
+      <filter id="hero-shadow" x="-15%" y="-15%" width="140%" height="140%">
+        <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#0f172a" flood-opacity="0.14" />
+      </filter>
     </defs>
-    <circle cx="300" cy="136" r="112" fill="#cfe6fb" />
-    <path d="M94 201Q250 245 413 196" fill="none" stroke="#b3d5f3" stroke-width="2" />
-    <g transform="rotate(-12 262 140)">
-      <rect x="141" y="43" width="192" height="192" rx="10" fill="white" opacity=".6" />
-      <rect x="133" y="34" width="192" height="192" rx="8" fill="url(#hero-sky)" />
-      <path d="M133 172Q185 145 229 172T325 178V226H133" fill="#a7c9df" />
-      <path d="M133 196Q205 169 267 196T325 204V226H133" fill="#d7e9ee" />
-      <circle cx="258" cy="89" r="22" fill="#f5fbff" />
-      <text
-        x="153"
-        y="64"
-        font-family="sans-serif"
-        font-size="10"
-        letter-spacing="4"
-        fill="#527d9e"
-      >
-        A LITTLE BLUE
-      </text>
+
+    <!-- Soft ambient light behind record -->
+    <circle cx="305" cy="145" r="132" fill="url(#hero-orb)" />
+
+    <!-- Spinning vinyl record emerging from sleeve -->
+    <g class="hero-vinyl" :class="{ spinning: player.playing }">
+      <circle cx="322" cy="146" r="94" fill="#181c24" filter="url(#hero-shadow)" />
+      <circle cx="322" cy="146" r="94" fill="url(#hero-disc-sheen)" />
+      <g fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1">
+        <circle cx="322" cy="146" r="84" />
+        <circle cx="322" cy="146" r="74" />
+        <circle cx="322" cy="146" r="64" />
+        <circle cx="322" cy="146" r="54" />
+        <circle cx="322" cy="146" r="44" />
+      </g>
+      <!-- Light reflection wedge on vinyl -->
+      <path
+        d="M322 146 L256 78 A94 94 0 0 1 304 54 Z"
+        fill="#ffffff"
+        fill-opacity="0.08"
+      />
+      <path
+        d="M322 146 L388 214 A94 94 0 0 1 340 238 Z"
+        fill="#ffffff"
+        fill-opacity="0.06"
+      />
+      <!-- Center label -->
+      <circle cx="322" cy="146" r="30" fill="var(--hero-label, #3b82f6)" />
+      <circle cx="322" cy="146" r="24" fill="none" stroke="#ffffff" stroke-opacity="0.4" stroke-width="1" />
+      <circle cx="322" cy="146" r="6" fill="var(--surface, #ffffff)" />
     </g>
-    <circle cx="322" cy="150" r="88" fill="#314b68" />
-    <g fill="none" stroke="#49617c">
-      <circle cx="322" cy="150" r="76" />
-      <circle cx="322" cy="150" r="67" />
-      <circle cx="322" cy="150" r="57" />
-      <circle cx="322" cy="150" r="45" />
-    </g>
-    <circle cx="322" cy="150" r="27" fill="#b7dcfa" />
-    <circle cx="322" cy="150" r="5" fill="#e8f4fe" />
-    <g fill="white" opacity=".9">
-      <circle cx="144" cy="101" r="16" />
-      <circle cx="162" cy="98" r="23" />
-      <circle cx="184" cy="107" r="15" />
-      <rect x="132" y="104" width="66" height="16" rx="8" />
-    </g>
-    <path d="M380 54v27m0-23 20-4v23" stroke="#7badd8" stroke-width="3" fill="none" />
-    <ellipse cx="375" cy="81" rx="6" ry="4" fill="#7badd8" />
-    <ellipse cx="395" cy="77" rx="6" ry="4" fill="#7badd8" />
-    <path
-      d="M94 184c-8-24 4-43 18-49-1 18-2 36-18 49m0 0c-21-11-34-6-37-1 12 12 26 14 37 1"
-      fill="#80b5c8"
-    />
-    <path d="M94 184l-7 28" stroke="#6f9faf" stroke-width="2" />
-    <g fill="#88b8e2">
-      <circle cx="103" cy="57" r="3" />
-      <circle cx="423" cy="170" r="3" />
-      <path d="M225 16v10m-5-5h10" stroke="#88b8e2" stroke-width="2" />
+
+    <!-- Record sleeve card -->
+    <g transform="rotate(-7 205 144)" filter="url(#hero-shadow)">
+      <rect x="108" y="46" width="194" height="194" rx="16" fill="url(#hero-sleeve-grad)" />
+      <rect
+        x="108"
+        y="46"
+        width="194"
+        height="194"
+        rx="16"
+        fill="none"
+        stroke="#ffffff"
+        stroke-opacity="0.65"
+        stroke-width="1.5"
+      />
+      <!-- Minimal abstract album art on sleeve -->
+      <circle cx="205" cy="143" r="56" fill="#ffffff" fill-opacity="0.28" />
+      <circle cx="205" cy="143" r="34" fill="#ffffff" fill-opacity="0.45" />
+      <path
+        d="M132 194 Q170 168 206 188 T278 176"
+        fill="none"
+        stroke="var(--hero-ink, #1e3a8a)"
+        stroke-opacity="0.35"
+        stroke-width="1.6"
+        stroke-linecap="round"
+      />
+      <line
+        x1="128"
+        y1="72"
+        x2="174"
+        y2="72"
+        stroke="var(--hero-ink, #1e3a8a)"
+        stroke-opacity="0.45"
+        stroke-width="2"
+        stroke-linecap="round"
+      />
+      <line
+        x1="128"
+        y1="82"
+        x2="156"
+        y2="82"
+        stroke="var(--hero-ink, #1e3a8a)"
+        stroke-opacity="0.28"
+        stroke-width="2"
+        stroke-linecap="round"
+      />
     </g>
   </svg>
 </template>

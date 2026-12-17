@@ -77,6 +77,8 @@ const playlistDto = (p: PlaylistView, detail = false) => ({
   creator: person(p.creator),
   created_at: p.createdAt,
   updated_at: p.createdAt,
+  favorite_count: p.isPublic ? p.favoriteCount : null,
+  visible_track_count: p.visibleTrackCount,
   ...(detail ? { is_favorited: p.isFavorite, can_edit: p.canEdit, can_delete: p.canDelete } : {}),
 })
 const commentDto = (c: CommentView) => ({
@@ -225,7 +227,7 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
       for (const key of url.searchParams.keys()) {
         const allowed =
           path === '/tracks'
-            ? ['name', 'artist', 'tag_id', 'page', 'page_size']
+            ? ['name', 'artist', 'artist_id', 'album_id', 'tag_id', 'tag_ids', 'sort', 'page', 'page_size']
             : /^\/(artists|albums|tags)$/.test(path)
               ? ['q', 'artist_id', 'page', 'page_size']
               : ['page', 'page_size', 'status']
@@ -345,10 +347,20 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
         const q = url.searchParams
         const page = Number(q.get('page') ?? 1),
           pageSize = Number(q.get('page_size') ?? 20)
+        const sort = q.get('sort')
+        if (sort !== null && sort !== 'newest' && sort !== 'oldest' && sort !== 'title' && sort !== 'duration') {
+          invalid('不支持的排序方式', 'sort')
+        }
+        const tags = q.get('tag_ids')?.split(',')
+        if (tags && (tags.length > 50 || tags.some((tag) => !/^\d{1,10}$/.test(tag)))) invalid('标签编号无效', 'tag_ids')
         const result = await core.getTracks({
           title: q.get('name') || undefined,
           artist: q.get('artist') || undefined,
           tagId: q.has('tag_id') ? positive(Number(q.get('tag_id')), 'tag_id') : undefined,
+          tagIds: tags?.map((tag) => positive(Number(tag), 'tag_ids')),
+          artistId: q.has('artist_id') ? positive(Number(q.get('artist_id')), 'artist_id') : undefined,
+          albumId: q.has('album_id') ? positive(Number(q.get('album_id')), 'album_id') : undefined,
+          sort: sort || undefined,
           page,
           pageSize,
         })
@@ -474,6 +486,19 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
           ),
         )
       }
+      const catalogDetail = path.match(/^\/(artists|albums|tags)\/(\d+)$/)
+      if (catalogDetail && method === 'GET') {
+        const id = positive(Number(catalogDetail[2]))
+        const catalog = await core.getCatalog()
+        const kind = catalogDetail[1] as 'artists' | 'albums' | 'tags'
+        const item = kind === 'artists'
+          ? catalog.artists.filter((artist) => artist.id === id).map(artistDto)[0]
+          : kind === 'albums'
+            ? catalog.albums.filter((album) => album.id === id).map((album) => albumDto(album, catalog.artists))[0]
+            : catalog.tags.filter((tag) => tag.id === id).map(tagDto)[0]
+        if (!item) throw new WireError(404, 'NOT_FOUND', '资料不存在')
+        return response({ [kind.slice(0, -1)]: item })
+      }
       if (path === '/playlists/hot' && method === 'GET')
         return response({
           items: (await core.getPlaylists())
@@ -517,7 +542,7 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
             url,
           ),
         )
-      const pMatch = path.match(/^\/playlists\/(\d+)(?:\/(tracks|favorite)(?:\/(\d+|swap))?)?$/)
+      const pMatch = path.match(/^\/playlists\/(\d+)(?:\/(tracks|favorite)(?:\/(\d+|swap|batch))?)?$/)
       if (pMatch) {
         const id = positive(Number(pMatch[1]))
         const part = pMatch[2],
@@ -570,6 +595,42 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
             201,
           )
         }
+        if (part === 'tracks' && entry === 'batch' && method === 'POST') {
+          const b = body(['action', 'track_ids', 'previous'], ['action', 'track_ids'])
+          const selected = ids(b.track_ids, 'track_ids')
+          if (!selected.length || !['add', 'remove', 'reorder'].includes(String(b.action))) invalid('请选择有效的歌单操作和曲目')
+          const user = await core.getMe()
+          if (!user) throw new WireError(401, 'AUTH_REQUIRED', '请先登录')
+          await core.getPlaylist(id)
+          const latest = db()
+          const playlist = latest.playlists.find((p) => p.id === id)
+          if (!playlist) throw new WireError(404, 'NOT_FOUND', '歌单不存在')
+          if (playlist.creatorId !== user.id) throw new WireError(403, 'PERMISSION_DENIED', '没有操作权限')
+          const approved = new Set(latest.tracks.filter((t) => t.status === 'approved').map((t) => t.id))
+          if (b.action === 'add') {
+            const existing = new Set(playlist.entries.map((entry) => entry.trackId))
+            if (selected.some((id) => existing.has(id))) throw new WireError(409, 'TRACK_ALREADY_IN_PLAYLIST', '所选音乐已有曲目在歌单中')
+            if (selected.some((id) => !approved.has(id))) throw new WireError(404, 'NOT_FOUND', '音乐不存在')
+            const highest = playlist.entries.reduce((position, entry) => Math.max(position, entry.position), 0)
+            selected.forEach((trackId, index) => playlist.entries.push({ trackId, position: highest + index + 1 }))
+          } else if (b.action === 'remove') {
+            playlist.entries = playlist.entries.filter((entry) => !selected.includes(entry.trackId))
+          } else {
+            const previous = ids(b.previous, 'previous')
+            const visible = playlist.entries.filter((entry) => approved.has(entry.trackId)).sort((a, b) => a.position - b.position)
+            const from = visible.findIndex((entry) => entry.trackId === selected[0])
+            const to = visible.findIndex((entry) => entry.trackId === selected[1])
+            if (selected.length !== 2 || previous.length !== 2 || visible[from]?.position !== previous[0] || visible[to]?.position !== previous[1]) {
+              throw new WireError(409, 'CONFLICT', '可播放曲目已变化，请刷新歌单后重试')
+            }
+            const ordered = visible.map((entry) => entry.trackId)
+            ordered.splice(from, 1)
+            ordered.splice(to, 0, selected[0]!)
+            visible.forEach((entry, index) => { entry.trackId = ordered[index]! })
+          }
+          storage.setItem(DATA_KEY, JSON.stringify(latest))
+          return response(null)
+        }
         if (part === 'tracks' && entry === 'swap' && method === 'POST') {
           const b = body(['track_a_id', 'track_b_id'])
           const a = positive(b.track_a_id, 'track_a_id'),
@@ -597,7 +658,7 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
           }
           return response(null)
         }
-        if (part === 'tracks' && entry && entry !== 'swap' && method === 'DELETE') {
+        if (part === 'tracks' && entry && /^\d+$/.test(entry) && method === 'DELETE') {
           await core.removePlaylistTrack(id, positive(Number(entry)))
           return response(null)
         }
@@ -622,6 +683,23 @@ export function createMockTransport(storage: StorageLike, latency = 140) {
       if (deleteComment && method === 'DELETE') {
         await core.deleteComment(Number(deleteComment[1]))
         return response(null)
+      }
+      if (path === '/admin/statistics/library' && method === 'GET') {
+        const { tracks } = await core.getAdminOverview()
+        const counts = { pending: 0, approved: 0, rejected: 0, offline: 0, total: tracks.length }
+        const pending = { under_day: 0, under_week: 0, older: 0 }
+        const monthly = new Map<string, number>()
+        for (const track of tracks) {
+          counts[track.status]++
+          const month = track.createdAt.slice(0, 7)
+          monthly.set(month, (monthly.get(month) || 0) + 1)
+          if (track.status === 'pending') {
+            const days = (Date.now() - Date.parse(track.createdAt)) / 86_400_000
+            pending[days < 1 ? 'under_day' : days < 7 ? 'under_week' : 'older']++
+          }
+        }
+        return response({ counts, pending, monthly: [...monthly].sort(([a], [b]) => b.localeCompare(a))
+          .slice(0, 12).map(([month, count]) => ({ month, count })) })
       }
       if (path === '/admin/statistics/uploads' && method === 'GET') {
         const overview = await core.getAdminOverview()

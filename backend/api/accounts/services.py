@@ -53,6 +53,8 @@ def authenticate(username, password):
 
 
 def require_user(request):
+    if hasattr(request, "_shiyin_authenticated_user"):
+        return request._shiyin_authenticated_user
     user_id = request.session.get("user_id")
     if type(user_id) is not int or not 1 <= user_id <= 2147483647:
         if request.session.session_key:
@@ -63,6 +65,7 @@ def require_user(request):
         request.session.flush()
         raise ApiError("AUTH_REQUIRED", "账号已失效，请重新登录", 401)
     request.session.set_expiry(settings.SESSION_COOKIE_AGE)
+    request._shiyin_authenticated_user = user
     return user
 
 

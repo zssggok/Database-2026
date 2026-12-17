@@ -1,19 +1,76 @@
 <script setup lang="ts">
-import { useId } from 'vue'
+import { computed, ref, useId } from 'vue'
 import type { Artwork } from '../types'
-withDefaults(defineProps<{ variant?: Artwork; label?: string }>(), { variant: 'cloud', label: '' })
+import { coverHue } from '../lib/format'
+const props = withDefaults(defineProps<{ variant?: Artwork; label?: string; seed?: string; src?: string }>(), { variant: 'cloud', label: '' })
+const failedSrc = ref<string>()
 const id = useId().replace(/:/g, '')
-const palette = {
-  cloud: ['#b9ddf8', '#e4f3ff'],
-  ocean: ['#78b6dc', '#cae6f4'],
-  moon: ['#263e64', '#7e9fc8'],
-  mountain: ['#9fbfc2', '#e3ece5'],
-  sun: ['#e7c4a7', '#f7e8d5'],
-  city: ['#9db4d1', '#e3ebf5'],
+const themes: Record<
+  Artwork,
+  { base: [string, string]; orbA: string; orbB: string; ink: string }
+> = {
+  cloud: {
+    base: ['#dbeafe', '#bfdbfe'],
+    orbA: '#60a5fa',
+    orbB: '#c4b5fd',
+    ink: '#1e3a8a',
+  },
+  ocean: {
+    base: ['#cffafe', '#bfdbfe'],
+    orbA: '#06b6d4',
+    orbB: '#2563eb',
+    ink: '#0f172a',
+  },
+  moon: {
+    base: ['#1e1b4b', '#312e81'],
+    orbA: '#818cf8',
+    orbB: '#38bdf8',
+    ink: '#e0e7ff',
+  },
+  mountain: {
+    base: ['#d1fae5', '#e0f2fe'],
+    orbA: '#10b981',
+    orbB: '#0ea5e9',
+    ink: '#064e3b',
+  },
+  sun: {
+    base: ['#fef3c7', '#fde68a'],
+    orbA: '#f97316',
+    orbB: '#fb7185',
+    ink: '#7c2d12',
+  },
+  city: {
+    base: ['#ede9fe', '#dbeafe'],
+    orbA: '#8b5cf6',
+    orbB: '#38bdf8',
+    ink: '#312e81',
+  },
 }
+const palette = computed(() => {
+  if (!props.seed) return themes[props.variant]
+  const hue = coverHue(props.seed)
+  const companion = (hue + 48) % 360
+  return {
+    base: [`hsl(${hue} 61% 27%)`, `hsl(${companion} 60% 18%)`],
+    orbA: `hsl(${hue} 81% 71%)`,
+    orbB: `hsl(${companion} 81% 56%)`,
+    ink: 'white',
+  }
+})
 </script>
 <template>
+  <img
+    v-if="src && src !== failedSrc"
+    :key="src"
+    class="cover-art"
+    :src="src"
+    :alt="label"
+    loading="lazy"
+    decoding="async"
+    @error="failedSrc = src"
+  />
   <svg
+    v-else
     class="cover-art"
     viewBox="0 0 200 200"
     preserveAspectRatio="xMidYMid slice"
@@ -22,70 +79,75 @@ const palette = {
     :aria-hidden="label ? undefined : true"
   >
     <defs>
-      <linearGradient :id="id" x1="0" y1="0" x2="1" y2="1">
-        <stop :stop-color="palette[variant][0]" />
-        <stop offset="1" :stop-color="palette[variant][1]" />
+      <linearGradient :id="`${id}-bg`" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" :stop-color="palette.base[0]" />
+        <stop offset="100%" :stop-color="palette.base[1]" />
       </linearGradient>
+      <radialGradient :id="`${id}-a`" cx="25%" cy="22%" r="65%">
+        <stop offset="0%" :stop-color="palette.orbA" stop-opacity="0.78" />
+        <stop offset="100%" :stop-color="palette.orbA" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient :id="`${id}-b`" cx="82%" cy="80%" r="68%">
+        <stop offset="0%" :stop-color="palette.orbB" stop-opacity="0.72" />
+        <stop offset="100%" :stop-color="palette.orbB" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient :id="`${id}-sheen`" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.45" />
+        <stop offset="48%" stop-color="#ffffff" stop-opacity="0.04" />
+        <stop offset="100%" stop-color="#000000" stop-opacity="0.08" />
+      </linearGradient>
+      <filter :id="`${id}-grain`" x="0%" y="0%" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch" />
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
     </defs>
-    <rect width="200" height="200" :fill="`url(#${id})`" />
-    <g v-if="variant === 'cloud'" fill="white" opacity=".72">
-      <circle cx="120" cy="75" r="24" />
-      <circle cx="144" cy="82" r="19" />
-      <circle cx="100" cy="86" r="16" />
-      <rect x="91" y="80" width="66" height="18" rx="9" />
-      <circle cx="51" cy="128" r="15" />
-      <circle cx="70" cy="133" r="21" />
-      <rect x="36" y="129" width="66" height="20" rx="10" />
+
+    <rect width="200" height="200" :fill="`url(#${id}-bg)`" />
+    <rect width="200" height="200" :fill="`url(#${id}-a)`" />
+    <rect width="200" height="200" :fill="`url(#${id}-b)`" />
+
+    <!-- Variant-specific minimalist geometric & vinyl motif -->
+    <g v-if="variant === 'cloud'">
+      <circle cx="100" cy="100" r="64" fill="white" fill-opacity="0.24" />
+      <circle cx="100" cy="100" r="46" fill="none" stroke="white" stroke-opacity="0.55" stroke-width="1.2" />
+      <circle cx="100" cy="100" r="16" fill="white" fill-opacity="0.55" />
     </g>
-    <g v-else-if="variant === 'ocean'" fill="none" stroke="white" stroke-width="2" opacity=".7">
-      <circle cx="145" cy="50" r="16" fill="white" stroke="none" />
-      <path
-        d="M-10 110Q40 86 85 110T210 110M-10 132Q40 108 85 132T210 132M-10 154Q40 130 85 154T210 154M-10 176Q40 152 85 176T210 176"
-      />
+    <g v-else-if="variant === 'ocean'" fill="none" stroke="white">
+      <circle cx="100" cy="100" r="72" stroke-opacity="0.32" stroke-width="1" />
+      <circle cx="100" cy="100" r="54" stroke-opacity="0.48" stroke-width="1.2" />
+      <circle cx="100" cy="100" r="36" stroke-opacity="0.62" stroke-width="1.4" />
+      <circle cx="100" cy="100" r="10" fill="white" fill-opacity="0.7" stroke="none" />
     </g>
     <g v-else-if="variant === 'moon'">
-      <circle cx="128" cy="62" r="32" fill="#ecf3e5" />
-      <circle cx="140" cy="49" r="29" fill="#506d97" />
-      <path d="M0 170L60 130 105 158 150 122 200 153V200H0Z" fill="#20395c" />
-      <g fill="white" opacity=".7">
-        <circle cx="42" cy="53" r="2" />
-        <circle cx="85" cy="25" r="1.5" />
-        <circle cx="164" cy="100" r="2" />
-      </g>
+      <circle cx="108" cy="96" r="56" fill="#eef2ff" fill-opacity="0.16" />
+      <circle cx="100" cy="100" r="42" fill="#e0e7ff" fill-opacity="0.88" />
+      <circle cx="116" cy="86" r="38" :fill="seed ? palette.base[0] : '#272463'" />
+      <circle cx="100" cy="100" r="70" fill="none" stroke="white" stroke-opacity="0.18" stroke-width="1" />
     </g>
     <g v-else-if="variant === 'mountain'">
-      <circle cx="145" cy="46" r="18" fill="#f8faf1" />
-      <path d="M-20 180L75 57 167 180Z" fill="#698e98" />
-      <path d="M65 180L147 90 220 180Z" fill="#9eb9b2" />
-      <path d="M75 57L49 91 77 82 94 82Z" fill="#edf4ef" />
-      <path d="M0 174Q82 152 200 183V200H0" fill="#cbded2" />
+      <path d="M0 144 Q62 96 122 134 T200 118 V200 H0 Z" fill="white" fill-opacity="0.28" />
+      <path d="M0 166 Q78 124 146 154 T200 148 V200 H0 Z" fill="white" fill-opacity="0.36" />
+      <circle cx="136" cy="64" r="24" fill="white" fill-opacity="0.58" />
     </g>
     <g v-else-if="variant === 'sun'">
-      <circle cx="108" cy="90" r="43" fill="#fff7d9" />
-      <path d="M0 135Q50 109 100 138T200 145V200H0" fill="#b9b7ab" />
-      <path d="M0 163Q65 135 135 166T200 173V200H0" fill="#dbd1ba" />
+      <circle cx="100" cy="100" r="56" fill="white" fill-opacity="0.34" />
+      <circle cx="100" cy="100" r="34" fill="#fffbeb" fill-opacity="0.82" />
+      <path d="M24 152 H176" stroke="white" stroke-opacity="0.52" stroke-width="1.2" />
+      <path d="M46 164 H154" stroke="white" stroke-opacity="0.35" stroke-width="1.2" />
     </g>
-    <g v-else fill="#6685aa" opacity=".5">
-      <rect x="12" y="105" width="28" height="95" />
-      <rect x="48" y="68" width="35" height="132" />
-      <rect x="92" y="100" width="25" height="100" />
-      <rect x="126" y="43" width="30" height="157" />
-      <rect x="166" y="86" width="30" height="114" />
-      <circle cx="45" cy="39" r="14" fill="white" opacity="1" />
+    <g v-else>
+      <rect x="34" y="34" width="132" height="132" rx="22" fill="white" fill-opacity="0.16" stroke="white" stroke-opacity="0.45" stroke-width="1.2" />
+      <circle cx="100" cy="100" r="38" fill="none" stroke="white" stroke-opacity="0.6" stroke-width="1.2" />
+      <circle cx="100" cy="100" r="12" fill="white" fill-opacity="0.72" />
     </g>
-    <circle cx="100" cy="102" r="68" stroke="white" fill="none" opacity=".22" />
-    <circle cx="100" cy="102" r="58" stroke="white" fill="none" opacity=".18" />
-    <path d="M20 24h24M20 29h15" stroke="white" opacity=".65" stroke-width="2" />
-    <text
-      x="20"
-      y="185"
-      fill="white"
-      font-size="9"
-      font-family="sans-serif"
-      letter-spacing="3"
-      opacity=".85"
-    >
-      SHIYIN / SOUND
-    </text>
+
+    <!-- Subtle vinyl groove accent + organic film grain + glass sheen -->
+    <circle cx="100" cy="100" r="84" fill="none" :stroke="palette.ink" stroke-opacity="0.15" stroke-width="1" />
+    <rect width="200" height="200" :filter="`url(#${id}-grain)`" opacity="0.09" />
+    <rect width="200" height="200" :fill="`url(#${id}-sheen)`" />
   </svg>
 </template>
+
+<style scoped>
+img.cover-art { object-fit: cover; }
+</style>

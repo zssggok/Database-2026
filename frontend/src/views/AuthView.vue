@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { vServerErrors } from '../composables/serverErrors'
-const serverError = ref<unknown>(null)
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, isMock } from '../api'
+import { vServerErrors } from '../composables/serverErrors'
+import { api, isMock, privateSite } from '../api'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
 import { errorMessage } from '../lib/format'
 import HeroArt from '../components/HeroArt.vue'
 import AppIcon from '../components/AppIcon.vue'
+const serverError = ref<unknown>(null)
 const route = useRoute(),
   router = useRouter(),
   auth = useAuthStore(),
@@ -70,16 +70,16 @@ async function demo(username: string) {
 <template>
   <section class="auth-layout">
     <div class="auth-story">
-      <p class="eyebrow">GOOD MUSIC, GOOD COMPANY</p>
-      <h1>把生活的声音，<br />慢慢收藏。</h1>
-      <p>一首音乐，一张歌单。<br />在拾音，找到属于你的频率。</p>
-      <HeroArt /><span>遇见音乐，也遇见同频的人。</span>
+      <p class="eyebrow">SHIYIN MUSIC</p>
+      <h1>拾音音乐与<br />歌单平台</h1>
+      <p>上传与检索音频、整理个人歌单，<br />在曲目下交流评论</p>
+      <HeroArt /><span>{{ privateSite ? '登录后浏览曲库和试听' : '支持游客试听、个人空间与内容审核管理' }}</span>
     </div>
     <div class="auth-card">
       <span class="auth-symbol"><AppIcon name="AudioLines" :size="25" /></span>
-      <h2>{{ register ? '加入拾音' : '欢迎回到拾音' }}</h2>
+      <h2>{{ register ? '注册账号' : '登录拾音' }}</h2>
       <p class="muted">
-        {{ register ? '从这里开始，收藏你的声音。' : '登录后，继续你的音乐日常。' }}
+        {{ register ? '创建账号以使用上传、歌单和评论功能' : '输入用户名和密码登录' }}
       </p>
       <form v-server-errors="serverError" @submit.prevent="submit">
         <label class="field"
@@ -98,7 +98,7 @@ async function demo(username: string) {
             autocomplete="email"
             required
             maxlength="50"
-            placeholder="你的常用邮箱" /></label
+            placeholder="输入常用邮箱" /></label
         ><label v-if="register" class="field"
           >昵称 <span class="optional">可选</span
           ><input
@@ -106,7 +106,7 @@ async function demo(username: string) {
             name="nickname"
             autocomplete="nickname"
             maxlength="50"
-            placeholder="希望大家怎么称呼你" /></label
+            placeholder="用于页面展示的名称" /></label
         ><label class="field"
           >密码<input
             v-model="form.password"
@@ -132,8 +132,8 @@ async function demo(username: string) {
           {{ busy ? '请稍候…' : register ? '注册账号' : '登录' }}
         </button>
       </form>
-      <p class="auth-switch">
-        {{ register ? '已经有账号了？' : '还没有账号？' }}
+      <p v-if="!privateSite" class="auth-switch">
+        {{ register ? '已有账号？' : '还没有账号？' }}
         <RouterLink
           :to="{
             path: register ? '/login' : '/register',
@@ -143,7 +143,7 @@ async function demo(username: string) {
         >
       </p>
       <div v-if="isMock && !register" class="demo-accounts">
-        <p>先体验一下</p>
+        <p>演示账号快捷登录</p>
         <div>
           <button class="button secondary" :disabled="busy" @click="demo('linjian')">
             <AppIcon name="Headphones" :size="17" />普通用户演示</button
@@ -151,7 +151,7 @@ async function demo(username: string) {
             <AppIcon name="ShieldCheck" :size="17" />管理员演示
           </button>
         </div>
-        <small>演示账号 linjian / admin，密码 demo1234。请勿填写真实密码。</small>
+        <small>演示账号 linjian / admin，密码 demo1234（请勿输入真实密码）</small>
       </div>
     </div>
   </section>

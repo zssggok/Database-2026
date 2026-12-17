@@ -9,9 +9,9 @@ export function useResource<T>(loader: () => Promise<T>, deps: WatchSource[] = [
   let generation = 0
   const auth = useAuthStore(),
     ui = useUiStore()
-  async function load() {
+  async function load(silent = false) {
     const current = ++generation
-    loading.value = true
+    if (!silent || data.value === null) loading.value = true
     error.value = ''
     try {
       const value = await loader()
@@ -22,6 +22,10 @@ export function useResource<T>(loader: () => Promise<T>, deps: WatchSource[] = [
       if (current === generation) loading.value = false
     }
   }
-  watch([...deps, () => auth.user?.id, () => ui.revision], () => void load(), { immediate: true })
-  return { data, loading, error, load }
+  watch([...deps, () => auth.user?.id], () => void load(false), { immediate: true })
+  watch(
+    () => ui.revision,
+    () => void load(true),
+  )
+  return { data, loading, error, load: () => load(false) }
 }

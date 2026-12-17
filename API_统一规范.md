@@ -313,6 +313,7 @@ POST /api/v1/auth/login
 | `GET /admin/tracks/{track_id}` | 管理员 | 无 | `{ track: AdminTrack }` |
 
 - `name` 最多 100 字符，`artist` 最多 100 字符；曲名和歌手使用包含匹配，筛选条件之间为 AND；当前一次只支持一个 `tag_id`。
+  可用 `artist_id`、`album_id` 精确筛选；`tag_ids` 接收最多 50 个逗号分隔的标签编号，曲目须匹配全部指定标签。公开曲库可按 `newest`、`oldest`、`title` 或 `duration` 排序后分页。
 - 本版关键词中的 `%` 和 `_` 保留现有 SQL 的 LIKE 通配符含义；前端提示按此规则，不声称它们是字面匹配。
 - 公共列表仅返回 `approved`；个人列表返回自己的全部状态，管理列表返回全部状态。`status` 省略表示不限，传入时必须是合法枚举。
 - 默认按 `created_at DESC, id DESC` 排序；管理员筛选 `status=pending` 时按 `created_at ASC, id ASC` 排序，便于先处理旧任务。
@@ -399,12 +400,15 @@ POST /api/v1/auth/login
 | `POST /playlists/{playlist_id}/tracks` | 创建者 | `{ track_id: number }` | 201，`{ track_id: number, position: number }` |
 | `DELETE /playlists/{playlist_id}/tracks/{track_id}` | 创建者 | 无 | `null`；歌单存在且可编辑时，移除已不存在关联也成功 |
 | `POST /playlists/{playlist_id}/tracks/swap` | 创建者 | `{ track_a_id: number, track_b_id: number }` | `null`；两个不同编号必须都在该歌单中 |
+| `POST /playlists/{playlist_id}/tracks/batch` | 创建者 | `{ action, track_ids, previous? }` | `null` |
 | `PUT /playlists/{playlist_id}/favorite` | 登录 | 无 | `{ is_favorited: true }` |
 | `DELETE /playlists/{playlist_id}/favorite` | 登录 | 无 | `{ is_favorited: false }` |
 | `GET /me/favorites` | 登录 | 分页 | `items: FavoriteItem[]` 和 `pagination` |
 | `GET /playlists/hot` | 公开 | 无 | 固定集合 `{ items: HotPlaylist[] }`，最多 10 项，无分页 |
 
 歌单名称 1～100 字符，简介为 null 或最多 2000 字符。`is_public` 为 JSON boolean。
+
+批量操作支持 `add`、`remove` 和 `reorder`。前两者接收曲目编号数组，添加操作整体校验公开状态和重复入单，移除操作可重复提交。排序时 `track_ids` 是来源曲目和目标曲目，`previous` 是两者操作前的位置。服务端保留不可播放曲目的位置，发生位置冲突时返回 409。歌单详情提供公开收藏数和可播放曲目数。
 
 业务约定：
 
@@ -470,6 +474,8 @@ POST /api/v1/auth/login
 歌手名和专辑名不唯一；标签名称唯一。资料不存在时更新和删除返回 404；有引用不能删除时返回 `409 RESOURCE_IN_USE`。关联操作要求专辑、歌手均存在，否则 404。
 
 ## 11. 管理统计
+
+`GET /admin/statistics/library` 返回各审核状态曲目数、待审时长分组，以及最近 12 个有上传记录的 UTC 月份的上传量。
 
 | 方法与路径 | 权限 | 成功返回 `data` |
 | --- | --- | --- |

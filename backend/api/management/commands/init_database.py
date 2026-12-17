@@ -29,6 +29,7 @@ class Command(BaseCommand):
                 "07_statistics.sql",
                 "08_indexes.sql",
                 "09_api_extensions.sql",
+                "10_playlist_batch.sql",
             )
         ]
         try:

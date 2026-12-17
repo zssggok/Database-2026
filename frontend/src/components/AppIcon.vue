@@ -39,6 +39,8 @@ import {
   Settings2,
   Users,
   ChartNoAxesCombined,
+  Sparkles,
+  BookOpen,
   FileMusic as FolderMusic,
 } from '@lucide/vue'
 defineProps<{ name: string; size?: number }>()
@@ -82,6 +84,8 @@ const icons: Record<string, unknown> = {
   Settings2,
   Users,
   ChartNoAxesCombined,
+  Sparkles,
+  BookOpen,
   FolderMusic,
 }
 </script>

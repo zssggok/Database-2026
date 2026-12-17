@@ -1,5 +1,42 @@
 import type { Envelope, FieldError } from './contracts'
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+type UploadProgress = (percent: number) => void
+
+export function uploadWithProgress(
+  url: string,
+  headers: Headers,
+  body: FormData,
+  onProgress: UploadProgress,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.floor((event.loaded / event.total) * 100)))
+      }
+    }
+    xhr.onload = () => {
+      if (!xhr.status) {
+        reject(new Error('No upload response'))
+        return
+      }
+      const contentType = xhr.getResponseHeader('Content-Type')
+      const responseBody = [204, 205, 304].includes(xhr.status) ? null : xhr.responseText
+      resolve(
+        new Response(responseBody, {
+          status: xhr.status,
+          headers: contentType ? { 'Content-Type': contentType } : undefined,
+        }),
+      )
+    }
+    xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error('Upload interrupted'))
+    xhr.open('POST', url)
+    xhr.withCredentials = true
+    headers.forEach((value, name) => xhr.setRequestHeader(name, value))
+    xhr.send(body)
+  })
+}
+
 export class HttpError extends Error {
   constructor(
     message: string,
@@ -12,7 +49,12 @@ export class HttpError extends Error {
     this.name = 'HttpError'
   }
 }
-export function createClient(fetcher: Fetcher, base = '/api/v1', onAuthRequired?: () => void) {
+export function createClient(
+  fetcher: Fetcher,
+  base = '/api/v1',
+  onAuthRequired?: () => void,
+  upload?: typeof uploadWithProgress,
+) {
   let csrf = ''
   let csrfRequest: Promise<void> | null = null
   async function parse<T>(response: Response): Promise<T> {
@@ -61,7 +103,12 @@ export function createClient(fetcher: Fetcher, base = '/api/v1', onAuthRequired?
   }
   async function request<T>(
     path: string,
-    options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+    options: {
+      method?: string
+      body?: unknown
+      signal?: AbortSignal
+      onUploadProgress?: UploadProgress
+    } = {},
   ): Promise<T> {
     const method = options.method || 'GET'
     const writes = ['POST', 'PUT', 'DELETE'].includes(method)
@@ -72,20 +119,23 @@ export function createClient(fetcher: Fetcher, base = '/api/v1', onAuthRequired?
     if (options.body !== undefined && !isForm) headers.set('Content-Type', 'application/json')
     let data: T
     try {
-      data = await parse<T>(
-        await fetcher(`${base}${path}`, {
-          method,
-          credentials: 'include',
-          headers,
-          signal: options.signal,
-          body:
-            options.body === undefined
-              ? undefined
-              : isForm
-                ? (options.body as FormData)
-                : JSON.stringify(options.body),
-        }),
-      )
+      const url = `${base}${path}`
+      const response =
+        method === 'POST' && options.body instanceof FormData && options.onUploadProgress && upload
+          ? await upload(url, headers, options.body, options.onUploadProgress)
+          : await fetcher(url, {
+              method,
+              credentials: 'include',
+              headers,
+              signal: options.signal,
+              body:
+                options.body === undefined
+                  ? undefined
+                  : isForm
+                    ? (options.body as FormData)
+                    : JSON.stringify(options.body),
+            })
+      data = await parse<T>(response)
     } catch (error) {
       if (error instanceof HttpError && error.code === 'CSRF_FAILED') {
         csrf = ''

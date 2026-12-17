@@ -4,10 +4,40 @@ from uuid import uuid4
 from django.conf import settings
 from pymysql import MySQLError
 
+from api.accounts.services import require_user
 from common.errors import ApiError, database_error
 from common.responses import api_response
 
 logger = logging.getLogger(__name__)
+
+
+class PrivateSiteMiddleware:
+    """Require an existing account for API access in a private deployment."""
+
+    anonymous_paths = {
+        "/api/v1/health",
+        "/api/v1/auth/csrf",
+        "/api/v1/auth/login",
+    }
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        path = request.path_info
+        if settings.SHIYIN_PRIVATE_SITE and path.startswith("/api/v1/"):
+            if path == "/api/v1/auth/register":
+                return api_response(
+                    request, code="PERMISSION_DENIED", message="自助注册未开放", status=403
+                )
+            if path not in self.anonymous_paths:
+                try:
+                    require_user(request)
+                except ApiError as error:
+                    return error.response(request)
+                except MySQLError as error:
+                    return database_error(error).response(request)
+        return self.get_response(request)
 
 
 class ApiResponseMiddleware:

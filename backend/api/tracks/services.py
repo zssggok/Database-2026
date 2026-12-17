@@ -61,6 +61,7 @@ def serialize_many(rows, mode="summary"):
             "id": track_id,
             "name": row["track_name"],
             "duration_seconds": row["track_duration_seconds"],
+            "cover_url": f"/api/v1/tracks/{track_id}/cover",
             "artists": artists.get(track_id, []),
             "tags": tags.get(track_id, []),
             "album": {"id": row["track_album_id"], "name": row["album_name"]}

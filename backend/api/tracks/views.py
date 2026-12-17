@@ -2,11 +2,13 @@ import json
 from pathlib import Path
 
 from django.conf import settings
+from django.http import HttpResponse, HttpResponseNotModified
 from django.views.decorators.http import require_GET, require_http_methods
 from pymysql import MySQLError
 
 from api.accounts.services import require_admin, require_user
 from api.tracks import services
+from api.tracks.covers import cached_cover, cover_content_type
 from api.tracks.media import audio_response, save_audio
 from common.db import call_procedure, query_all, query_one
 from common.errors import ApiError
@@ -14,6 +16,7 @@ from common.resources import (
     field_error,
     id_array,
     identifier,
+    not_found,
     paginated,
     pagination,
     query_number,
@@ -32,7 +35,9 @@ def list_tracks(request, mode):
         else None
     )
     allowed = {"page", "page_size"} | (
-        {"name", "artist", "tag_id"} if mode == "public" else {"status"}
+        {"name", "artist", "artist_id", "album_id", "tag_id", "tag_ids", "sort"}
+        if mode == "public"
+        else {"status"}
     )
     params = query_params(request, allowed)
     page, size, offset = pagination(params)
@@ -50,12 +55,27 @@ def list_tracks(request, mode):
                     else "EXISTS(SELECT 1 FROM track_artists ta JOIN artists a ON a.artist_id=ta.artist_id WHERE ta.track_id=t.track_id AND a.artist_name LIKE %s)"
                 )
                 values.append("%" + keyword + "%")
-        tag = query_number(params, "tag_id")
-        if tag is not None:
+        tag_ids = params.get("tag_ids", "").split(",") if "tag_ids" in params else []
+        if len(tag_ids) > 50:
+            raise field_error("tag_ids", "最多筛选50个标签")
+        tags = {query_number({"tag_ids": value}, "tag_ids") for value in tag_ids}
+        if "tag_id" in params:
+            tags.add(query_number(params, "tag_id"))
+        for tag in sorted(tags):
             clauses.append(
                 "EXISTS(SELECT 1 FROM track_tags tt WHERE tt.track_id=t.track_id AND tt.tag_id=%s)"
             )
             values.append(tag)
+        artist_id = query_number(params, "artist_id")
+        if artist_id is not None:
+            clauses.append(
+                "EXISTS(SELECT 1 FROM track_artists ta WHERE ta.track_id=t.track_id AND ta.artist_id=%s)"
+            )
+            values.append(artist_id)
+        album_id = query_number(params, "album_id")
+        if album_id is not None:
+            clauses.append("t.track_album_id=%s")
+            values.append(album_id)
     else:
         if mode == "owner":
             clauses.append("t.track_uploader_id=%s")
@@ -66,11 +86,19 @@ def list_tracks(request, mode):
             clauses.append("t.track_status=%s")
             values.append(params["status"])
     where = " AND ".join(clauses)
-    order = "ASC" if mode == "admin" and params.get("status") == "pending" else "DESC"
+    orders = {
+        "newest": "t.track_created_time DESC,t.track_id DESC",
+        "oldest": "t.track_created_time ASC,t.track_id ASC",
+        "title": "t.track_name ASC,t.track_id ASC",
+        "duration": "t.track_duration_seconds ASC,t.track_id ASC",
+    }
+    default = "oldest" if mode == "admin" and params.get("status") == "pending" else "newest"
+    order = orders.get(params.get("sort", default))
+    if order is None:
+        raise field_error("sort", "不支持的排序方式")
     total = query_one(f"SELECT COUNT(*) AS n FROM tracks t WHERE {where}", values)["n"]
     rows = query_all(
-        services.TRACK_SELECT
-        + f" WHERE {where} ORDER BY t.track_created_time {order},t.track_id {order} LIMIT %s OFFSET %s",
+        services.TRACK_SELECT + f" WHERE {where} ORDER BY {order} LIMIT %s OFFSET %s",
         [*values, size, offset],
     )
     return api_response(request, data=paginated(services.serialize_many(rows), total, page, size))
@@ -179,9 +207,32 @@ def media(request, track_id, mode="public"):
     try:
         return audio_response(request, path)
     except FileNotFoundError:
-        from common.resources import not_found
-
         raise not_found() from None
+
+
+@require_http_methods(["GET", "HEAD"])
+def cover(request, track_id):
+    actor = require_user(request)
+    row = services.get_track(track_id, actor, "visible")
+    audio_hash = row["track_audio_hash"]
+    try:
+        data = cached_cover(services.audio_path(row["track_audio_path"]), audio_hash)
+    except FileNotFoundError:
+        raise not_found() from None
+    content_type = cover_content_type(data)
+    if content_type is None:
+        raise not_found()
+
+    etag = f'"cover-v1-{audio_hash}"'
+    if request.headers.get("If-None-Match") == etag:
+        response = HttpResponseNotModified()
+    else:
+        response = HttpResponse(data if request.method == "GET" else b"", content_type=content_type)
+        response["Content-Length"] = str(len(data))
+    response["ETag"] = etag
+    response["Cache-Control"] = "private, no-cache"
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @require_http_methods(["POST"])

@@ -17,6 +17,7 @@ debug_value = os.environ.get("DJANGO_DEBUG", "false").lower()
 if debug_value not in {"true", "false"}:
     raise ImproperlyConfigured("DJANGO_DEBUG 只能为 true 或 false。")
 DEBUG = debug_value == "true"
+SHIYIN_PRIVATE_SITE = os.environ.get("SHIYIN_PRIVATE_SITE", "").lower() == "true"
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",")
@@ -28,6 +29,7 @@ MIDDLEWARE = [
     "common.middleware.ApiResponseMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    "common.middleware.PrivateSiteMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
 ]

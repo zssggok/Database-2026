@@ -426,6 +426,44 @@ class BusinessIntegrationTests(DatabaseIntegrationCase):
         self.data(self.send(self.manager, "DELETE", base))
         self.assertEqual(self.owner.get("/api/v1" + base).status_code, 404)
 
+    def test_extended_library_and_atomic_playlist_batch(self):
+        artist, tag, album = self.catalog()
+        first = self.new_track(approved=True, artist_ids=[artist], tag_ids=[tag], album_id=album)
+        hidden = self.new_track(1, approved=True)
+        third = self.new_track(2, approved=True)
+        pending = self.new_track(3)
+        endpoint = f"/api/v1/tracks?artist_id={artist}&album_id={album}&tag_ids={tag}&sort=title"
+        self.assertEqual([item["id"] for item in self.data(self.guest.get(endpoint))["items"]], [first])
+        summary = self.data(self.manager.get("/api/v1/admin/statistics/library"))
+        self.assertEqual(summary["counts"]["approved"], 3)
+        self.assertEqual(summary["pending"]["under_day"], 1)
+        self.assertEqual(summary["monthly"][0]["count"], 4)
+        self.assertEqual(self.guest.get("/api/v1/admin/statistics/library").status_code, 401)
+
+        playlist = self.new_playlist(public=True)
+        path = f"/playlists/{playlist}/tracks"
+        batch = path + "/batch"
+
+        def send(action, ids, previous=None, client=None):
+            payload = {"action": action, "track_ids": ids}
+            if previous:
+                payload["previous"] = previous
+            return self.send(client or self.owner, "POST", batch, payload)
+
+        self.assertEqual(send("add", [first, pending]).status_code, 404)
+        self.assertEqual(self.data(self.guest.get("/api/v1" + path))["items"], [])
+        self.assertEqual(send("add", [first, third], client=self.other).status_code, 403)
+        self.data(send("add", [first, hidden, third]))
+        self.assertEqual(send("add", [first, third]).status_code, 409)
+        self.data(self.edit_track(hidden))
+        self.data(send("reorder", [third, first], [3, 1]))
+        self.assertEqual(send("reorder", [third, first], [3, 1]).status_code, 409)
+        items = self.data(self.guest.get("/api/v1" + path))["items"]
+        self.assertEqual([(x["track"]["id"], x["position"]) for x in items], [(third, 1), (first, 3)])
+        self.assertEqual(query_one("SELECT position FROM playlist_tracks WHERE playlist_id=%s AND track_id=%s", [playlist, hidden])["position"], 2)
+        self.data(send("remove", [first, third]))
+        self.assertEqual(self.data(self.guest.get("/api/v1" + path))["items"], [])
+
     def test_comments_visibility_author_and_admin_deletion(self):
         track_id = self.new_track(approved=True)
         base = f"/tracks/{track_id}/comments"

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { createClient, HttpError } from '../../src/api/client'
+import { createClient, HttpError, uploadWithProgress } from '../../src/api/client'
 import { createMockTransport } from '../../src/mocks/transport'
 import { createMockApi, DATA_KEY, type StorageLike } from '../../src/mocks/api'
 class MemoryStorage implements StorageLike {
@@ -25,6 +25,51 @@ beforeEach(() => {
 const login = (name = 'linjian') =>
   client.request('/auth/login', { method: 'POST', body: { username: name, password: 'demo1234' } })
 describe('HTTP 契约与权限场景', () => {
+  it('上报音频上传进度，并保留凭据、CSRF 和服务器错误', async () => {
+    const progress = vi.fn()
+    const headers = new Headers()
+    const form = new FormData()
+    form.append('audio', new Blob(['demo']), 'demo.wav')
+    class UploadRequest {
+      upload: { onprogress?: (event: ProgressEvent) => void } = {}
+      onload?: () => void
+      withCredentials = false
+      status = 409
+      responseText = JSON.stringify({
+        code: 'DUPLICATE_AUDIO',
+        message: '音频已存在',
+        data: null,
+        errors: [],
+      })
+      open(method: string, url: string) {
+        expect([method, url]).toEqual(['POST', '/api/v1/tracks'])
+      }
+      setRequestHeader(name: string, value: string) {
+        headers.set(name, value)
+      }
+      getResponseHeader() {
+        return 'application/json'
+      }
+      send(body: FormData) {
+        expect(body).toBe(form)
+        expect(this.withCredentials).toBe(true)
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent)
+        this.onload?.()
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', UploadRequest)
+    try {
+      const http = createClient(transport.fetcher, '/api/v1', undefined, uploadWithProgress)
+      await expect(
+        http.request('/tracks', { method: 'POST', body: form, onUploadProgress: progress }),
+      ).rejects.toMatchObject({ status: 409, code: 'DUPLICATE_AUDIO' })
+      expect(progress).toHaveBeenCalledWith(50)
+      expect(headers.get('X-CSRFToken')).toBeTruthy()
+      expect(headers.has('Content-Type')).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it('游客 /me 是 401，不会把空用户冒充成功', async () => {
     await expect(client.request('/me')).rejects.toMatchObject({
       status: 401,

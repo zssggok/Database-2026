@@ -1,5 +1,9 @@
 :root {
-  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui: 'Noto Sans SC Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --title-size: clamp(28px, 22px + 1vw, 34px);
+  --music-title-size: 16px;
+  --music-meta-size: 12px;
+  font-family: var(--font-ui);
   color: #26394e;
   background: #f6f9fd;
   font-synthesis: none;
@@ -314,6 +318,7 @@ input:disabled {
   padding: 35px 20px 24px;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   z-index: 40;
 }
 .brand {
@@ -444,6 +449,10 @@ input:disabled {
 }
 .reset-demo:hover {
   color: var(--blue);
+}
+.mobile-logout {
+  display: none;
+  margin-bottom: 6px;
 }
 .app-main {
   margin-left: var(--sidebar);
@@ -1772,6 +1781,97 @@ fieldset.field {
   gap: 10px;
   margin-top: 12px;
 }
+.option-chips-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px 2px 4px;
+}
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 0 11px;
+  background: #f6f9fd;
+  border: 1px solid #d8e3ef;
+  border-radius: 8px;
+  color: #7c8fa3;
+}
+.picker-search input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 8px 0;
+  width: 100%;
+  font-size: 14px;
+}
+.picker-search input:focus {
+  box-shadow: none;
+}
+.field-inline-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: #526b85;
+}
+.selected-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.selected-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid #9cc5eb;
+  border-radius: 999px;
+  background: #edf6ff;
+  color: #2874c7;
+  font-size: 13px;
+}
+.selected-chip:hover {
+  background: #dfeeff;
+}
+.picker-empty {
+  margin-top: 10px;
+}
+.compact-search {
+  padding: 8px 12px;
+  font-size: 13px;
+  min-width: 180px;
+}
+.catalog-search {
+  margin-left: auto;
+}
+.relation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.relation-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+  flex: 1 1 200px;
+}
+.relation-picker .field {
+  margin: 0;
+}
+.grant-form {
+  max-width: 480px;
+}
+.grant-form .button-row {
+  align-items: flex-end;
+}
+.grant-form .button-row .field {
+  flex: 1 1 220px;
+  margin: 0;
+}
 .option-chips > label {
   display: flex;
   align-items: center;
@@ -2299,6 +2399,9 @@ fieldset.field {
   .logout-button {
     display: none;
   }
+  .mobile-logout {
+    display: flex;
+  }
   .mobile-menu {
     min-width: 28px;
     padding: 4px;
@@ -2728,6 +2831,12 @@ fieldset.field {
   .option-chips > label {
     font-size: 12px;
     padding: 8px 10px;
+  }
+  .catalog-search,
+  .compact-search {
+    margin-left: 0;
+    width: 100%;
+    min-width: 0;
   }
   .upload-form .button-row {
     gap: 8px;

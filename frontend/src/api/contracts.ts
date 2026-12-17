@@ -53,6 +53,7 @@ export interface TagDto extends RefDto {
   description: string | null
 }
 export interface TrackDto {
+  cover_url?: string
   id: number
   name: string
   duration_seconds: number
@@ -68,6 +69,9 @@ export interface TrackDto {
   review?: { reviewer: UserRefDto; reviewed_at: string; comment: string | null } | null
 }
 export interface PlaylistDto {
+  cover_url?: string | null
+  favorite_count?: number | null
+  visible_track_count?: number
   id: number
   name: string
   bio: string | null

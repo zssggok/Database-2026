@@ -72,3 +72,24 @@ def deleted_uploads(request):
     for row in rows:
         add_count(counts, row["track_status"], row["track_count"])
     return api_response(request, data={"uploader": user_ref(None, None, None), "counts": counts})
+
+
+@require_GET
+def library(request):
+    require_admin(request)
+    query_params(request, set())
+    counts = empty_counts()
+    for row in query_all("SELECT track_status,COUNT(*) AS n FROM tracks GROUP BY track_status"):
+        add_count(counts, row["track_status"], row["n"])
+    pending = query_one(
+        "SELECT COUNT(CASE WHEN track_created_time > NOW() - INTERVAL 1 DAY THEN 1 END) AS under_day,"
+        "COUNT(CASE WHEN track_created_time <= NOW() - INTERVAL 1 DAY "
+        "AND track_created_time > NOW() - INTERVAL 7 DAY THEN 1 END) AS under_week,"
+        "COUNT(CASE WHEN track_created_time <= NOW() - INTERVAL 7 DAY THEN 1 END) AS older "
+        "FROM tracks WHERE track_status='pending'"
+    )
+    monthly = query_all(
+        "SELECT DATE_FORMAT(track_created_time,'%%Y-%%m') AS month,COUNT(*) AS count FROM tracks "
+        "GROUP BY month ORDER BY month DESC LIMIT 12"
+    )
+    return api_response(request, data={"counts": counts, "pending": pending, "monthly": monthly})

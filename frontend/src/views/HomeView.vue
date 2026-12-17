@@ -1,86 +1,118 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, isMock } from '../api'
+import { api } from '../api'
 import { useResource } from '../composables/useResource'
 import { usePlayerStore } from '../stores/player'
-import HeroArt from '../components/HeroArt.vue'
+import type { TrackQuery } from '../types'
+import CoverArt from '../components/CoverArt.vue'
+import { trackCover } from '../lib/format'
 import AppIcon from '../components/AppIcon.vue'
 import TrackList from '../components/TrackList.vue'
 import PlaylistCard from '../components/PlaylistCard.vue'
 import ResourceState from '../components/ResourceState.vue'
 const route = useRoute(),
   player = usePlayerStore(),
-  tag = ref<number>(),
+  tags = ref<number[]>([]),
+  album = ref<number>(),
+  sort = ref<NonNullable<TrackQuery['sort']>>('newest'),
   artist = ref(''),
+  debouncedArtist = ref(''),
   advanced = ref(false),
   page = ref(1)
-const keyword = computed(() => String(route.query.q || ''))
-watch([keyword, tag, artist], () => {
-  page.value = 1
+let artistTimer: ReturnType<typeof setTimeout> | undefined
+watch(artist, (value) => {
+  clearTimeout(artistTimer)
+  if (!value.trim()) {
+    debouncedArtist.value = ''
+    return
+  }
+  artistTimer = setTimeout(() => {
+    debouncedArtist.value = value
+  }, 250)
 })
+onBeforeUnmount(() => clearTimeout(artistTimer))
+const keyword = computed(() => String(route.query.q || ''))
+watch(
+  [keyword, tags, album, sort, debouncedArtist],
+  () => {
+    page.value = 1
+  },
+  { flush: 'sync' },
+)
 const tracks = useResource(
   () =>
     api.getTracks({
       title: keyword.value,
-      artist: artist.value,
-      tagId: tag.value,
+      artist: debouncedArtist.value,
+      tagIds: tags.value,
+      albumId: album.value,
+      sort: sort.value,
       page: page.value,
       pageSize: 6,
     }),
-  [keyword, artist, tag, page],
+  [keyword, debouncedArtist, tags, album, sort, page],
 )
 const catalog = useResource(() => api.getCatalog()),
-  lists = useResource(() => api.getPlaylists())
-function listen() {
-  const items = tracks.data.value?.items
-  if (items?.length) void player.play(items[0]!, items)
-}
+  lists = useResource(() => api.getPlaylists(4))
 function clearFilters() {
   artist.value = ''
-  tag.value = undefined
+  debouncedArtist.value = ''
+  tags.value = []
+  album.value = undefined
+  sort.value = 'newest'
+}
+function toggleTag(id: number) {
+  tags.value = tags.value.includes(id) ? tags.value.filter((tag) => tag !== id) : [...tags.value, id]
 }
 </script>
 <template>
-  <section class="page-intro">
+  <section class="page-intro discover-intro">
     <div>
-      <p class="eyebrow">YOUR DAILY SOUNDTRACK</p>
-      <h1>{{ keyword ? '听见你想找的声音' : '发现你的下一首喜欢' }}</h1>
-      <p class="muted">在熟悉的日常里，遇见一点新的旋律。</p>
+      <h1>{{ keyword ? '搜索结果' : '发现音乐' }}</h1>
     </div>
-    <span class="intro-note"><AppIcon name="Headphones" :size="17" />好音乐，刚刚好</span>
   </section>
-  <section v-if="!keyword" class="discovery-hero">
-    <div class="hero-copy">
-      <span class="hero-label">拾音 · 此刻推荐</span>
-      <h2>给日常，<br />留一点旋律。</h2>
-      <p>放慢一点，听听生活里<br class="mobile-break" />那些温柔的回响。</p>
-      <button class="button primary" :disabled="!tracks.data.value?.items.length" @click="listen">
-        <AppIcon name="Play" :size="16" />开始聆听</button
-      ><span v-if="isMock" class="hero-footnote">原创演示音频 · 安心试听</span>
+  <section v-if="!keyword" class="discover-shelf">
+    <div class="section-heading">
+      <h2>{{ lists.data.value?.length ? '热门公开歌单' : '挑一首听' }}</h2>
+      <RouterLink to="/playlists" class="text-button">全部歌单<AppIcon name="ChevronRight" :size="15" /></RouterLink>
     </div>
-    <HeroArt />
+    <div v-if="lists.data.value?.length" class="discover-cards" :class="{ 'three-cards': lists.data.value.length === 3 }">
+      <PlaylistCard v-for="list in lists.data.value" :key="list.id" :playlist="list" />
+    </div>
+    <div v-else-if="tracks.data.value?.items.length" class="discover-cards">
+      <article v-for="track in tracks.data.value.items.slice(0, 4)" :key="track.id" class="track-tile">
+        <button class="track-tile-cover" :aria-label="`试听 ${track.title}`" :disabled="player.loading"
+          @click="player.play(track, tracks.data.value!.items)">
+          <CoverArt :variant="track.artwork" :seed="trackCover(track)" :src="track.coverUrl" />
+          <span class="tile-play"><AppIcon name="Play" :size="20" /></span>
+        </button>
+        <RouterLink :to="`/tracks/${track.id}`" class="truncate">{{ track.title }}</RouterLink>
+        <small class="truncate">{{ track.artists.map(({ name }) => name).join(' / ') || '未填写歌手' }}</small>
+      </article>
+    </div>
+    <ResourceState v-else :loading="lists.loading.value || tracks.loading.value" :error="lists.error.value" empty message="曲库还没有公开音乐" @retry="lists.load">
+      <template #empty-action><RouterLink to="/upload" class="button secondary">上传音乐</RouterLink></template>
+    </ResourceState>
   </section>
-  <section class="home-columns">
+  <section class="discover-library">
     <div class="music-section">
       <div class="section-heading">
         <div>
-          <h2>{{ keyword ? `“${keyword}” 的搜索结果` : '新鲜上架' }}</h2>
-          <p class="section-caption">
-            {{ keyword ? '按曲名、歌手与标签找到同频的声音' : '一些新的声音，等你按下播放' }}
-          </p>
+          <h2>{{ keyword ? `“${keyword}” 的搜索结果` : sort === 'newest' ? '最新上架' : '公开曲库' }}</h2>
         </div>
         <button class="text-button" :class="{ selected: advanced }" @click="advanced = !advanced">
           <AppIcon name="Settings2" :size="16" />筛选
         </button>
       </div>
       <div class="tag-filters" aria-label="音乐标签筛选">
-        <button :class="{ active: !tag }" @click="tag = undefined">全部</button
+        <button :class="{ active: !tags.length }" :aria-pressed="!tags.length" @click="tags = []">全部</button
         ><button
           v-for="g in catalog.data.value?.tags"
           :key="g.id"
-          :class="{ active: tag === g.id }"
-          @click="tag = g.id"
+          :class="{ active: tags.includes(g.id) }"
+          :aria-pressed="tags.includes(g.id)"
+          @click="toggleTag(g.id)"
         >
           {{ g.name }}
         </button>
@@ -92,14 +124,24 @@ function clearFilters() {
             aria-label="按歌手筛选"
             maxlength="100"
             placeholder="输入歌手名称" /></label
-        ><button type="button" class="text-button" @click="clearFilters">清空筛选</button
-        ><small>条件同时生效，% 和 _ 可作通配符。</small>
+        >
+        <label>专辑<select v-model="album" aria-label="按专辑筛选">
+          <option :value="undefined">全部专辑</option>
+          <option v-for="item in catalog.data.value?.albums" :key="item.id" :value="item.id">{{ item.name }}</option>
+        </select></label>
+        <label>排序<select v-model="sort" aria-label="曲库排序">
+          <option value="newest">最新发布</option><option value="oldest">最早发布</option>
+          <option value="title">曲名</option><option value="duration">时长从短到长</option>
+        </select></label>
+        <button type="button" class="text-button" @click="clearFilters">重置筛选和排序</button>
+        <small>曲目须匹配全部选中的标签。搜索支持 % 和 _ 通配符。</small>
       </form>
       <ResourceState
         :loading="tracks.loading.value"
         :error="tracks.error.value"
         :empty="!tracks.data.value?.items.length"
-        message="还没找到这段旋律"
+        message="没有找到匹配的音乐"
+        hint="可以调整筛选条件，或清空关键词重新搜索"
         @retry="tracks.load"
         ><TrackList :items="tracks.data.value?.items || []"
       /></ResourceState>
@@ -125,41 +167,67 @@ function clearFilters() {
         </div>
       </div>
     </div>
-    <aside class="home-aside">
-      <div class="section-heading">
-        <h2>此刻心情</h2>
-        <span class="mini-label">MOOD</span>
-      </div>
-      <div class="mood-card">
-        <span class="mood-icon"><AppIcon name="AudioLines" :size="26" /></span>
-        <h3>允许自己<br />慢一点。</h3>
-        <p>世界很快，<br />你的节奏可以不同。</p>
-        <span class="mood-line" />
-      </div>
-      <div class="sound-note">
-        <AppIcon name="Disc3" />
-        <div>
-          <strong>每一次喜欢，都有回响</strong>
-          <p>把音乐加入歌单，<br />收好属于你的心情。</p>
-        </div>
-      </div>
-    </aside>
-  </section>
-  <section class="featured-section">
-    <div class="section-heading">
-      <div>
-        <h2>总有一张歌单，懂你</h2>
-        <p class="section-caption">来自收藏的选择，也许刚好合你心意</p>
-      </div>
-      <RouterLink to="/playlists" class="text-button">全部歌单</RouterLink>
-    </div>
-    <ResourceState
-      :loading="lists.loading.value"
-      :error="lists.error.value"
-      :empty="!lists.data.value?.length"
-      @retry="lists.load"
-      ><div class="playlist-grid">
-        <PlaylistCard v-for="p in lists.data.value?.slice(0, 3)" :key="p.id" :playlist="p" /></div
-    ></ResourceState>
   </section>
 </template>
+
+<style scoped>
+.discover-intro {
+  align-items: center;
+  margin-bottom: clamp(20px, 3vw, 32px);
+}
+.discover-intro h1 {
+  font-size: var(--title-size);
+  line-height: 1.25;
+}
+.discover-shelf { margin-bottom: clamp(24px, 4vw, 42px); }
+.discover-shelf .section-heading { margin-bottom: 14px; }
+.discover-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: clamp(12px, 2vw, 24px);
+}
+.discover-cards.three-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.discover-cards :deep(.playlist-card) {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.discover-cards :deep(.playlist-copy) { padding: 10px 0 0; }
+.discover-cards :deep(.playlist-copy p) { display: none; }
+.discover-cards :deep(.playlist-meta) { flex-wrap: wrap; gap: 4px 9px; margin-top: 6px; }
+.discover-cards :deep(.favorite-button) { top: 8px; right: 8px; bottom: auto; background: var(--surface); }
+.discover-cards :deep(.playlist-cover),
+.track-tile-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.discover-cards :deep(.playlist-cover .cover-art),
+.track-tile-cover .cover-art { display: block; width: 100%; height: 100%; }
+.track-tile { min-width: 0; display: grid; gap: 5px; }
+.track-tile > a { margin-top: 5px; font-size: var(--music-title-size); font-weight: 500; }
+.track-tile small { color: var(--muted); font-size: var(--music-meta-size); }
+.track-tile-cover { position: relative; display: block; padding: 0; border: 0; }
+.tile-play {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #101624;
+  color: white;
+}
+.discover-library { padding-top: 18px; border-top: 1px solid var(--border); }
+.discover-library :deep(.track-row) { min-height: 58px; padding-block: 6px; }
+@media (max-width: 680px) {
+  .discover-cards, .discover-cards.three-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>

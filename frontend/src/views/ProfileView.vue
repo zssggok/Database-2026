@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { vServerErrors } from '../composables/serverErrors'
-const serverError = ref<unknown>(null)
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { vServerErrors } from '../composables/serverErrors'
 import { api } from '../api'
 import { useResource } from '../composables/useResource'
 import { useAuthStore } from '../stores/auth'
@@ -33,17 +32,30 @@ const resource = useResource(async () => {
     api.getMyPlaylists(),
     api.getFavorites(),
   ])
-  return { tracks, playlists, favorites }
+  const favoriteIds = new Set(favorites.map((f) => f.id))
+  return {
+    tracks,
+    playlists: playlists.map((p) => ({ ...p, isFavorite: favoriteIds.has(p.id) })),
+    favorites,
+  }
 })
 const filtered = computed(
   () => resource.data.value?.tracks.filter((t) => !status.value || t.status === status.value) || [],
 )
+const favoritesOrder = ref<'recent' | 'earliest' | 'title'>('recent')
+const sortedFavorites = computed(() => [...(resource.data.value?.favorites ?? [])].sort((a, b) => {
+  if (favoritesOrder.value === 'title') return a.name.localeCompare(b.name, 'zh-CN')
+  const chronological = (a.favoritedAt ?? '').localeCompare(b.favoritedAt ?? '')
+  return favoritesOrder.value === 'earliest' ? chronological || a.id - b.id : -chronological || b.id - a.id
+}))
 const nickname = ref(''),
   bio = ref(''),
   busy = ref(false),
   error = ref(''),
+  profileServerError = ref<unknown>(null),
   password = ref(''),
-  deleteError = ref('')
+  deleteError = ref(''),
+  deleteServerError = ref<unknown>(null)
 watch(
   () => auth.user,
   (u) => {
@@ -56,12 +68,12 @@ async function save() {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  serverError.value = null
+  profileServerError.value = null
   try {
     auth.user = await api.updateProfile(nickname.value, bio.value)
     ui.notify('个人资料已更新')
   } catch (e) {
-    serverError.value = e
+    profileServerError.value = e
     error.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -72,13 +84,13 @@ async function deleteAccount() {
   if (
     !(await ui.confirm(
       '永久注销账号？',
-      '你的音乐与评论将保留并显示为已注销用户，歌单与收藏将删除，无法恢复。',
+      '注销后你的音乐与评论将保留并显示为已注销用户，歌单与收藏会被删除，无法恢复',
     ))
   )
     return
   busy.value = true
   deleteError.value = ''
-  serverError.value = null
+  deleteServerError.value = null
   try {
     await api.deleteAccount(password.value)
     password.value = ''
@@ -87,7 +99,7 @@ async function deleteAccount() {
     ui.notify('账号已注销')
     await router.replace('/')
   } catch (e) {
-    serverError.value = e
+    deleteServerError.value = e
     deleteError.value = errorMessage(e)
   } finally {
     busy.value = false
@@ -100,9 +112,9 @@ async function deleteAccount() {
       (auth.user?.nickname || auth.user?.username || '音').slice(0, 1)
     }}</span>
     <div>
-      <p class="eyebrow">MY MUSIC SPACE</p>
+      <p class="eyebrow">MY ACCOUNT</p>
       <h1>{{ auth.user?.nickname || auth.user?.username }}</h1>
-      <p class="muted">{{ auth.user?.bio || '在这里，慢慢收藏你的音乐日常。' }}</p>
+      <p class="muted">{{ auth.user?.bio || '暂无个人简介' }}</p>
     </div>
     <RouterLink to="/upload" class="button primary"
       ><AppIcon name="Upload" :size="17" />上传音乐</RouterLink
@@ -118,9 +130,9 @@ async function deleteAccount() {
     >
   </nav>
   <section v-if="tab === 'profile'" class="panel profile-form">
-    <h2>让大家认识你</h2>
-    <p class="muted">简单介绍一下此刻的你。</p>
-    <form v-server-errors="serverError" @submit.prevent="save">
+    <h2>编辑个人资料</h2>
+    <p class="muted">修改昵称和个人简介</p>
+    <form v-server-errors="profileServerError" @submit.prevent="save">
       <label class="field">用户名<input :value="auth.user?.username" disabled /></label
       ><label class="field">邮箱<input :value="auth.user?.email" disabled /></label
       ><label class="field"
@@ -128,14 +140,14 @@ async function deleteAccount() {
           v-model="nickname"
           name="nickname"
           maxlength="50"
-          placeholder="希望大家怎么称呼你" /></label
+          placeholder="输入昵称" /></label
       ><label class="field"
         >个人简介<textarea
           v-model="bio"
           name="bio"
           rows="4"
           maxlength="2000"
-          placeholder="和音乐有关的小故事…"
+          placeholder="介绍一下自己"
         />
       </label>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
@@ -143,8 +155,8 @@ async function deleteAccount() {
     </form>
     <hr />
     <h2>注销账号</h2>
-    <p class="muted">音乐与评论会保留，歌单与收藏会删除，此操作无法恢复。</p>
-    <form v-server-errors="serverError" @submit.prevent="deleteAccount">
+    <p class="muted">注销后音乐与评论会保留，歌单与收藏将删除，此操作无法恢复</p>
+    <form v-server-errors="deleteServerError" @submit.prevent="deleteAccount">
       <label class="field"
         >当前密码<input
           v-model="password"
@@ -165,20 +177,20 @@ async function deleteAccount() {
     @retry="resource.load"
     ><section v-if="tab === 'tracks'" class="panel">
       <div class="section-heading">
-        <h2>我分享的声音</h2>
+        <h2>我上传的音乐</h2>
         <select v-model="status" aria-label="按审核状态筛选" class="compact-select">
           <option value="">全部状态</option>
           <option v-for="(label, key) in statusNames" :key="key" :value="key">{{ label }}</option>
         </select>
       </div>
-      <ResourceState :empty="!filtered.length" message="还没有这一状态的音乐"
+      <ResourceState :empty="!filtered.length" message="暂无该状态的音乐"
         ><TrackList :items="filtered" show-status show-edit scope="owned"
       /></ResourceState>
-      <p class="subtle-note">音乐资料修改后会重新审核；未公开内容仅自己和管理员可见。</p>
+      <p class="subtle-note">修改音乐资料后会重新进入待审核；未公开内容仅自己和管理员可见</p>
     </section>
     <template v-else
       ><div class="section-heading">
-        <h2>{{ tab === 'playlists' ? '把喜欢的声音放在一起' : '收藏过的心动' }}</h2>
+        <h2>{{ tab === 'playlists' ? '我创建的歌单' : '我收藏的歌单' }}</h2>
         <button
           v-if="tab === 'playlists'"
           class="button secondary"
@@ -186,29 +198,36 @@ async function deleteAccount() {
         >
           <AppIcon name="Plus" :size="17" />创建歌单
         </button>
+        <select v-else v-model="favoritesOrder" aria-label="收藏歌单排序" class="compact-select">
+          <option value="recent">最近收藏</option>
+          <option value="earliest">最早收藏</option>
+          <option value="title">歌单名称</option>
+        </select>
       </div>
       <ResourceState
         :empty="
           !(tab === 'playlists' ? resource.data.value?.playlists : resource.data.value?.favorites)
             ?.length
         "
-        :message="tab === 'playlists' ? '还没有自己的歌单' : '收藏夹还空着'"
+        :message="tab === 'playlists' ? '还没有创建歌单' : '还没有收藏歌单'"
         ><div class="playlist-grid">
           <PlaylistCard
             v-for="p in tab === 'playlists'
               ? resource.data.value?.playlists
-              : resource.data.value?.favorites"
+              : sortedFavorites"
             :key="p.id"
             :playlist="p"
           />
         </div>
-        <button
-          v-if="tab === 'favorites'"
-          class="button secondary"
-          @click="router.push('/playlists')"
-        >
-          去发现歌单
-        </button></ResourceState
+        <template #empty-action>
+          <button
+            v-if="tab === 'favorites'"
+            class="button secondary"
+            @click="router.push('/playlists')"
+          >
+            去发现歌单
+          </button>
+        </template></ResourceState
       ></template
     ></ResourceState
   >

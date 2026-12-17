@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
 import CoverArt from './CoverArt.vue'
-import { duration, statusNames } from '../lib/format'
+import { duration, statusNames, trackCover } from '../lib/format'
 import { usePlayerStore } from '../stores/player'
 import { useUiStore } from '../stores/ui'
 import { useActions } from '../composables/useActions'
@@ -9,11 +9,28 @@ import type { TrackView } from '../types'
 const props = defineProps<{
   items: (TrackView & { position?: number })[]
   editable?: boolean
+  reorderable?: boolean
+  selected?: number[]
   showStatus?: boolean
   showEdit?: boolean
   scope?: 'public' | 'owned' | 'admin'
 }>()
-defineEmits<{ move: [id: number, direction: -1 | 1]; remove: [id: number] }>()
+const emit = defineEmits<{ move: [id: number, direction: -1 | 1]; remove: [id: number]; reorder: [from: number, to: number]; select: [id: number] }>()
+let dragged: number | null = null
+function drag(event: DragEvent, id: number) {
+  dragged = id
+  event.dataTransfer?.setData('text/plain', String(id))
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+function allowDrop(event: DragEvent) {
+  if (props.reorderable && dragged !== null) event.preventDefault()
+}
+function drop(event: DragEvent, id: number) {
+  if (!props.reorderable || dragged === null) return
+  event.preventDefault()
+  if (dragged !== id) emit('reorder', dragged, id)
+  dragged = null
+}
 const player = usePlayerStore(),
   ui = useUiStore(),
   { requireAuth } = useActions()
@@ -22,6 +39,14 @@ function add(id: number) {
 }
 function path(t: TrackView) {
   return props.scope === 'owned' ? `/me/tracks/${t.id}` : `/tracks/${t.id}`
+}
+function queueTrack(track: TrackView, next: boolean, event: Event) {
+  if (player.enqueue(track, next)) ui.notify(next ? '已设为下一首播放' : '已加入队尾')
+  const menu = (event.currentTarget as HTMLButtonElement).closest('details')
+  if (menu) {
+    menu.open = false
+    menu.querySelector('summary')?.focus()
+  }
 }
 </script>
 <template>
@@ -37,20 +62,29 @@ function path(t: TrackView) {
       class="track-row"
       :class="{ active: player.current?.id === t.id }"
       :data-track-id="t.id"
+      @dragover="allowDrop"
+      @drop="drop($event, t.id)"
     >
       <button
+        v-if="!selected"
         class="track-number icon-button"
+        :draggable="reorderable || undefined"
+        @dragstart="reorderable ? drag($event, t.id) : $event.preventDefault()"
+        @dragend="dragged = null"
         :aria-label="`播放 ${t.title}`"
         @click="player.play(t, items, scope || 'public')"
       >
-        <AppIcon v-if="player.current?.id === t.id && player.playing" name="AudioLines" /><span
-          v-else
-          class="row-index"
-          >{{ String(i + 1).padStart(2, '0') }}</span
+        <span
+          v-if="player.current?.id === t.id && player.playing"
+          class="eq-bars"
+          aria-hidden="true"
+          ><i /><i /><i /></span
+        ><span v-else class="row-index">{{ String(i + 1).padStart(2, '0') }}</span
         ><AppIcon class="row-play" name="Play" :size="16" />
       </button>
+      <input v-else type="checkbox" :checked="selected.includes(t.id)" :aria-label="`选择 ${t.title}`" @change="emit('select', t.id)" />
       <div class="track-primary">
-        <CoverArt :variant="t.artwork" />
+        <CoverArt :variant="t.artwork" :seed="trackCover(t)" :src="t.coverUrl" />
         <div class="truncate">
           <RouterLink :to="path(t)" class="track-title">{{ t.title }}</RouterLink><span
             class="track-subtitle"
@@ -105,7 +139,38 @@ function path(t: TrackView) {
           ><RouterLink :to="path(t)" class="icon-button" :aria-label="`查看 ${t.title}`"
             ><AppIcon name="ChevronRight" :size="18" /></RouterLink
         ></template>
+        <details v-if="t.status === 'approved' && player.current?.id !== t.id" class="track-queue-menu" name="track-queue-actions">
+          <summary class="icon-button" :aria-label="`${t.title} 的播放队列操作`">
+            <AppIcon name="ListMusic" :size="17" />
+          </summary>
+          <div class="track-queue-options">
+            <button type="button" class="button ghost" :disabled="player.loading" @click="queueTrack(t, true, $event)">下一首播放</button>
+            <button type="button" class="button ghost" :disabled="player.loading" @click="queueTrack(t, false, $event)">加入队尾</button>
+          </div>
+        </details>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.track-list:has(.track-queue-menu) :is(.track-head, .track-row) { grid-template-columns: 32px minmax(145px, 1.1fr) minmax(105px, 0.8fr) 64px 110px; }
+.track-queue-menu { position: relative; }
+.track-queue-menu summary { list-style: none; cursor: pointer; }
+.track-queue-menu summary::-webkit-details-marker { display: none; }
+.track-queue-options {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  display: grid;
+  width: max-content;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+}
+@media (max-width: 640px) {
+  .track-list:has(.track-queue-menu) :is(.track-head, .track-row) { grid-template-columns: 24px minmax(0, 1fr) 55px 110px; }
+}
+</style>

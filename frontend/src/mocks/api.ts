@@ -24,7 +24,7 @@ export const SESSION_KEY = 'shiyin.demo.session.v1'
 export function createMockApi(
   storage: StorageLike,
   latency = 160,
-): Omit<MusicApi, 'adminRequest' | 'deleteAccount'> {
+): Omit<MusicApi, 'adminRequest' | 'deleteAccount' | 'getArtist' | 'getAlbum' | 'changePlaylistTracks'> {
   const fail = (message: string, field = 'non_field_errors'): never => {
     throw new ApiError('VALIDATION', message, field)
   }
@@ -244,9 +244,17 @@ export function createMockApi(
               like(t.title, title) &&
               (!artist ||
                 db.artists.some((a) => t.artistIds.includes(a.id) && like(a.name, artist))) &&
-              (!query.tagId || t.tagIds.includes(query.tagId)),
+              (!query.tagId || t.tagIds.includes(query.tagId)) &&
+              (!query.artistId || t.artistIds.includes(query.artistId)) &&
+              (!query.albumId || t.albumId === query.albumId) &&
+              (!query.tagIds || query.tagIds.every((id) => t.tagIds.includes(id))),
           )
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id)
+          .sort((a, b) => {
+            if (query.sort === 'title') return a.title.localeCompare(b.title, 'zh-CN') || a.id - b.id
+            if (query.sort === 'duration') return a.durationSeconds - b.durationSeconds || a.id - b.id
+            if (query.sort === 'oldest') return a.createdAt.localeCompare(b.createdAt) || a.id - b.id
+            return b.createdAt.localeCompare(a.createdAt) || b.id - a.id
+          })
         const page = query.page ?? 1
         const pageSize = query.pageSize ?? 20
         if (

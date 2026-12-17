@@ -1,3 +1,5 @@
+import json
+
 from django.views.decorators.http import require_GET, require_http_methods
 from pymysql import IntegrityError
 
@@ -8,6 +10,7 @@ from common.errors import ApiError
 from common.resources import (
     boolean,
     field_error,
+    id_array,
     identifier,
     iso_time,
     not_found,
@@ -20,7 +23,14 @@ from common.resources import (
 from common.responses import api_response
 from common.validation import read_json, text_field
 
-PLAYLIST_SELECT = """SELECT p.*,u.user_name,u.user_nickname FROM playlists p
+PLAYLIST_SELECT = """SELECT p.*,u.user_name,u.user_nickname,
+    (SELECT COUNT(*) FROM playlist_favorites pf WHERE pf.playlist_id=p.playlist_id) AS favorite_count,
+    (SELECT COUNT(*) FROM playlist_tracks pt JOIN tracks t ON t.track_id=pt.track_id
+        WHERE pt.playlist_id=p.playlist_id AND t.track_status='approved') AS visible_track_count,
+    (SELECT pt.track_id FROM playlist_tracks pt JOIN tracks t ON t.track_id=pt.track_id
+        WHERE pt.playlist_id=p.playlist_id AND t.track_status='approved'
+        ORDER BY pt.position LIMIT 1) AS cover_track_id
+    FROM playlists p
     JOIN users u ON u.user_id=p.playlist_creator_id"""
 
 
@@ -47,6 +57,9 @@ def serialize(row, actor=None, detailed=False):
         "creator": user_ref(row["playlist_creator_id"], row["user_nickname"], row["user_name"]),
         "created_at": iso_time(row["playlist_created_time"]),
         "updated_at": iso_time(row["playlist_updated_time"]),
+        "favorite_count": row["favorite_count"] if row["playlist_is_public"] else None,
+        "visible_track_count": row["visible_track_count"],
+        "cover_url": f"/api/v1/tracks/{row['cover_track_id']}/cover" if row["cover_track_id"] else None,
     }
     if detailed:
         owner = actor is not None and actor["id"] == row["playlist_creator_id"]
@@ -190,6 +203,27 @@ def swap(request, playlist_id):
     if a == b:
         raise field_error("track_b_id", "两首音乐编号必须不同")
     call_procedure("sp_swap_playlist_tracks", [actor["id"], playlist_id, a, b])
+    return api_response(request)
+
+
+@require_http_methods(["POST"])
+def batch_tracks(request, playlist_id):
+    actor = require_user(request)
+    get_playlist(playlist_id, actor, editing=True)
+    payload = read_json(
+        request, allowed={"action", "track_ids", "previous"}, required={"action", "track_ids"}
+    )
+    action = payload["action"]
+    ids = id_array(payload, "track_ids")
+    if action not in ("add", "remove", "reorder") or not ids:
+        raise field_error("action", "请选择有效的歌单操作和曲目")
+    previous = id_array(payload, "previous") if "previous" in payload else []
+    if action == "reorder" and (len(ids) != 2 or len(previous) != 2):
+        raise field_error("previous", "排序时需要两首曲目和各自原位置")
+    call_procedure(
+        "sp_change_playlist_tracks",
+        [actor["id"], playlist_id, action, json.dumps(ids), json.dumps(previous)],
+    )
     return api_response(request)
 
 

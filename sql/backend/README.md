@@ -16,8 +16,9 @@
 | 07_statistics.sql | 热门公开歌单和管理员统计 | 4 |
 | 08_indexes.sql | 可选的查询索引 | — |
 | 09_api_extensions.sql | 单事务完整上传、返回新编号的评论创建 | 2 |
+| 10_playlist_batch.sql | 歌单批量添加、移除与排序 | 1 |
 
-原有47个过程加09的2个扩展，共49个。原02_procedures.sql、03_queries.sql已拆分，不再使用；原04_indexes.sql改名为08_indexes.sql。
+原有47个过程加09和10的3个扩展，共50个。原02_procedures.sql、03_queries.sql已拆分，不再使用；原04_indexes.sql改名为08_indexes.sql。
 2026-11-29修复了音乐、歌单、评论模块13处事务检查，原有47个过程签名不变；09只新增对象。01触发器和08索引不是存储过程，不使用CALL调用。
 
 ## 安装顺序
@@ -41,6 +42,7 @@ SOURCE D:/my_database/shiyin/sql/backend/05_comments.sql;
 SOURCE D:/my_database/shiyin/sql/backend/06_catalog.sql;
 SOURCE D:/my_database/shiyin/sql/backend/07_statistics.sql;
 SOURCE D:/my_database/shiyin/sql/backend/09_api_extensions.sql;
+SOURCE D:/my_database/shiyin/sql/backend/10_playlist_batch.sql;
 ```
 
 这些文件只安装功能，不会自动调用注册、删除等业务操作。

@@ -4,9 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#eff6ff" />
-    <meta name="description" content="拾音，用音乐收藏日常。音乐分享与歌单管理系统前端演示。" />
+    <meta name="description" content="拾音音乐分享与歌单管理系统" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>拾音 · 让音乐成为日常</title>
+    <title>拾音 · 音乐分享与歌单管理</title>
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem('shiyin.theme.v1') === 'editorial' ? 'editorial' : 'glass'
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app"></div>

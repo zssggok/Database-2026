@@ -8,13 +8,13 @@ const route = useRoute(),
 <template>
   <section class="not-found">
     <AppIcon :name="forbidden ? 'LockKeyhole' : 'Headphones'" :size="55" />
-    <p class="eyebrow">{{ forbidden ? '403 / ACCESS' : '404 / SILENCE' }}</p>
-    <h1>{{ forbidden ? '这段声音，暂未向你开放' : '好像走进了一段留白' }}</h1>
+    <p class="eyebrow">{{ forbidden ? '403 / ACCESS' : '404 / NOT FOUND' }}</p>
+    <h1>{{ forbidden ? '无权访问此页面' : '页面不存在' }}</h1>
     <p class="muted">
       {{
         forbidden
-          ? '这个页面需要管理员身份，你仍可以继续发现音乐。'
-          : '这个页面没有找到，换个方向继续听听吧。'
+          ? '当前页面需要管理员权限'
+          : '请检查访问路径，或返回首页继续浏览'
       }}
     </p>
     <RouterLink to="/" class="button primary">返回发现音乐</RouterLink>

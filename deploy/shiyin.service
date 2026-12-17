@@ -1,0 +1,18 @@
+[Unit]
+Description=Shiyin API
+After=network.target mysql.service
+[Service]
+User=shiyin
+Group=shiyin
+WorkingDirectory=/srv/shiyin/app/backend
+Environment=DJANGO_SETTINGS_MODULE=config.production
+Environment=SHIYIN_PRIVATE_SITE=true
+ExecStart=/srv/shiyin/app/backend/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 2 --threads 2 --timeout 120 --access-logfile - --error-logfile -
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

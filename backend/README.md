@@ -71,7 +71,7 @@ uv run python scripts/provision_app_user.py
 uv run python manage.py check_database
 ```
 
-`init_database` 安装 `schema.sql` 和 01～09 脚本，创建 utf8mb4/InnoDB 开发库，不插入业务数据；拒绝覆盖任何已有数据库。DDL 无法整体回滚，失败时保留部分安装对象以供检查，不自动 DROP 或重试。脚本解析器仅支持本仓库的行尾分隔符格式，不接收外部 SQL 文件。
+`init_database` 安装 `schema.sql` 和 01～10 脚本，创建 utf8mb4/InnoDB 开发库，不插入业务数据；拒绝覆盖任何已有数据库。DDL 无法整体回滚，失败时保留部分安装对象以供检查，不自动 DROP 或重试。脚本解析器仅支持本仓库的行尾分隔符格式，不接收外部 SQL 文件。
 
 已有本项目前一阶段47个过程的开发库，使用管理连接首次追加09的两个过程：
 
@@ -81,9 +81,17 @@ uv run --env-file .env.admin python manage.py install_api_extensions
 
 这会新增 `sp_upload_track_full` 和 `sp_add_comment_returning`，不覆盖旧过程；任一同名对象已存在时拒绝重复安装。如果其他机器仍安装着本分支修正前的13个事务检查，数据库负责人需要先备份并审查这些旧过程的独立升级，不能依靠09或重复初始化来替换它们。
 
+已有以上过程的库，使用安装账号补装批量歌单过程。
+
+```powershell
+uv run --env-file .env.admin python manage.py install_api_extensions --playlist-batch
+```
+
+脚本 10 新增一个过程，沿用既有的表、字段、约束和应用账号权限。
+
 `provision_app_user.py` 仅用于本机首次配置，创建 `shiyin_app@127.0.0.1`，只授予项目库 SELECT 和 EXECUTE 权限，验证后将 `.env` 切换为应用账号。已有同名账号或备份文件时拒绝覆盖。管理配置保留在 `.env.admin`；异常时可能保留候选配置 `.env.app`，应先检查，不直接重跑。所有配置文件权限为 600，并被 Git 忽略；脚本不打印密码。
 
-日常使用 `.env`；需要管理连接时，可通过 `uv run --env-file .env.admin python manage.py check_database` 临时加载管理配置，不替换应用配置。现有49个过程以安装管理账号作为 DEFINER 执行，后续 SQL 升级应由数据库负责人使用管理连接完成，不删除该 DEFINER 账号。
+日常使用 `.env`；需要管理连接时，可通过 `uv run --env-file .env.admin python manage.py check_database` 临时加载管理配置，不替换应用配置。存储过程通过安装账号的 DEFINER 权限执行，后续 SQL 升级应继续使用管理连接。
 
 原有 SQL 目标为 MySQL 8.0，本机实际使用 MySQL 8.4.13。已修复13处事务检查的兼容问题，09的两个新过程也使用相同事务声明；已完成第6节自动化验证。数据库调用方仍须确保没有已有事务，不能认为所有过程都已加上相同检查。详见 [SQL交接文档](../SQL_交接文档.md)。
 

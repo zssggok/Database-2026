@@ -30,8 +30,9 @@ class DatabaseInventoryTests(SimpleTestCase):
         expected = expected_objects()
         self.assertEqual(
             {k: len(v) for k, v in expected.items()},
-            {"tables": 12, "procedures": 49, "triggers": 8},
+            {"tables": 12, "procedures": 50, "triggers": 8},
         )
+        self.assertIn("sp_change_playlist_tracks", expected["procedures"])
         actual = {k: set(v) for k, v in expected.items()}
         actual["procedures"].remove("sp_get_login_user")
         actual["procedures"].add("sp_unrelated")

@@ -20,6 +20,7 @@ urlpatterns = [
     path("tracks", tracks.collection),
     path("tracks/<int:track_id>", tracks.detail),
     path("tracks/<int:track_id>/audio", tracks.media),
+    path("tracks/<int:track_id>/cover", tracks.cover),
     path("me/tracks", tracks.private_list, {"mode": "owner"}),
     path("me/tracks/<int:track_id>", tracks.private_detail, {"mode": "owner"}),
     path("me/tracks/<int:track_id>/audio", tracks.media, {"mode": "owner"}),
@@ -33,6 +34,7 @@ urlpatterns = [
     path("playlists/<int:playlist_id>", playlists.detail),
     path("playlists/<int:playlist_id>/tracks", playlists.playlist_tracks),
     path("playlists/<int:playlist_id>/tracks/swap", playlists.swap),
+    path("playlists/<int:playlist_id>/tracks/batch", playlists.batch_tracks),
     path("playlists/<int:playlist_id>/tracks/<int:track_id>", playlists.remove_track),
     path("playlists/<int:playlist_id>/favorite", playlists.favorite),
     path("me/playlists", playlists.personal),
@@ -40,6 +42,7 @@ urlpatterns = [
     path("tracks/<int:track_id>/comments", comments.collection),
     path("comments/<int:comment_id>", comments.remove),
     path("admin/statistics/tags", statistics.tags),
+    path("admin/statistics/library", statistics.library),
     path("admin/statistics/uploads", statistics.uploads),
     path("admin/statistics/deleted-uploads", statistics.deleted_uploads),
 ]

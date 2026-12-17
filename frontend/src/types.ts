@@ -93,6 +93,7 @@ export interface Catalog {
   tags: Tag[]
 }
 export interface TrackView extends Track {
+  coverUrl?: string
   artists: Artist[]
   album: Album | null
   tags: Tag[]
@@ -100,6 +101,8 @@ export interface TrackView extends Track {
   canEdit: boolean
 }
 export interface PlaylistView extends Playlist {
+  coverUrl?: string
+  favoritedAt?: string
   creator: PersonRef
   favoriteCount: number | null
   isFavorite: boolean
@@ -121,6 +124,10 @@ export interface TrackQuery {
   title?: string
   artist?: string
   tagId?: number
+  tagIds?: number[]
+  artistId?: number
+  albumId?: number
+  sort?: 'newest' | 'oldest' | 'title' | 'duration'
   page?: number
   pageSize?: number
 }
@@ -152,11 +159,13 @@ export interface MusicApi {
   logout(): Promise<void>
   updateProfile(nickname: string, bio: string): Promise<User>
   getCatalog(): Promise<Catalog>
+  getArtist(id: number): Promise<Artist>
+  getAlbum(id: number): Promise<Album>
   getTracks(query?: TrackQuery): Promise<PageResult<TrackView>>
   getTrack(id: number, scope?: 'public' | 'owned' | 'admin'): Promise<TrackView>
   getMyTracks(): Promise<TrackView[]>
-  saveTrack(draft: TrackDraft, id?: number): Promise<TrackView>
-  getPlaylists(): Promise<PlaylistView[]>
+  saveTrack(draft: TrackDraft, id?: number, onUploadProgress?: (percent: number) => void): Promise<TrackView>
+  getPlaylists(limit?: number): Promise<PlaylistView[]>
   getPlaylist(
     id: number,
   ): Promise<{ playlist: PlaylistView; tracks: (TrackView & { position: number })[] }>
@@ -173,6 +182,7 @@ export interface MusicApi {
   addPlaylistTrack(id: number, trackId: number): Promise<void>
   removePlaylistTrack(id: number, trackId: number): Promise<void>
   movePlaylistTrack(id: number, trackId: number, direction: -1 | 1): Promise<void>
+  changePlaylistTracks(id: number, action: 'add' | 'remove' | 'reorder', ids: number[], previous?: number[]): Promise<void>
   getComments(trackId: number): Promise<CommentView[]>
   addComment(trackId: number, content: string): Promise<CommentView>
   deleteComment(id: number): Promise<void>

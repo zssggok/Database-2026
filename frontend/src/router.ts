@@ -1,10 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from './stores/auth'
+import { privateSite } from './api'
 export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior: () => ({ top: 0 }),
   routes: [
     { path: '/', component: () => import('./views/HomeView.vue'), meta: { title: '发现音乐' } },
+    { path: '/now-playing', component: () => import('./views/NowPlayingView.vue'), meta: { title: '正在播放' } },
+    { path: '/artists/:id(\\d+)', component: () => import('./views/CatalogDetailView.vue'), meta: { title: '歌手' } },
+    { path: '/albums/:id(\\d+)', component: () => import('./views/CatalogDetailView.vue'), meta: { title: '专辑' } },
     {
       path: '/playlists',
       component: () => import('./views/PlaylistsView.vue'),
@@ -65,9 +69,12 @@ export const router = createRouter({
 })
 router.beforeEach((to) => {
   const user = useAuthStore().user
-  if (to.meta.auth && !user) return { path: '/login', query: { next: to.fullPath } }
+  if (privateSite && to.path === '/register') return user ? '/' : '/login'
+  if (!user && (to.meta.auth || (privateSite && to.path !== '/login'))) {
+    return { path: '/login', query: { next: to.fullPath } }
+  }
   if (to.meta.admin && user?.role !== 'admin') return '/forbidden'
 })
 router.afterEach((to) => {
-  document.title = `${to.meta.title || '听见日常'} · 拾音`
+  document.title = `${to.meta.title || '音乐分享与歌单管理'} · 拾音`
 })
