@@ -13,7 +13,7 @@
 - 应用配置：后端 `.env`，权限600；管理配置 `.env.admin` 仅root读取，密码不写入文档。
 - HTTPS：Let's Encrypt 公网 IP 证书，`/etc/letsencrypt/live/shiyin-ip/`。短期证书由 `/opt/certbot/bin/certbot` 配合 `shiyin-cert-renew.timer` 每天两次检查续期。部署模板在本目录。
 
-学习小组模式启用 `SHIYIN_PRIVATE_SITE=true`，前端构建使用 `VITE_PRIVATE_SITE=true`。现有账号可登录，访客会跳转到登录页，匿名 API 无法读取曲库或音频，自助注册已关闭。生产机上的 Nginx 还包含其他项目配置，修改拾音路由时保留这些配置。
+学习小组模式启用 `SHIYIN_PRIVATE_SITE=true`，前端构建使用 `VITE_PRIVATE_SITE=true`。访客可注册普通账号，登录后可访问曲库和音频。生产机上的 Nginx 还包含其他项目配置，修改拾音路由时保留这些配置。
 
 ```bash
 ssh Huawei-1

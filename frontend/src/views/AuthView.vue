@@ -132,7 +132,7 @@ async function demo(username: string) {
           {{ busy ? '请稍候…' : register ? '注册账号' : '登录' }}
         </button>
       </form>
-      <p v-if="!privateSite" class="auth-switch">
+      <p class="auth-switch">
         {{ register ? '已有账号？' : '还没有账号？' }}
         <RouterLink
           :to="{

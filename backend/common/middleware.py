@@ -18,6 +18,7 @@ class PrivateSiteMiddleware:
         "/api/v1/health",
         "/api/v1/auth/csrf",
         "/api/v1/auth/login",
+        "/api/v1/auth/register",
     }
 
     def __init__(self, get_response):
@@ -26,10 +27,6 @@ class PrivateSiteMiddleware:
     def __call__(self, request):
         path = request.path_info
         if settings.SHIYIN_PRIVATE_SITE and path.startswith("/api/v1/"):
-            if path == "/api/v1/auth/register":
-                return api_response(
-                    request, code="PERMISSION_DENIED", message="自助注册未开放", status=403
-                )
             if path not in self.anonymous_paths:
                 try:
                     require_user(request)

@@ -69,8 +69,7 @@ export const router = createRouter({
 })
 router.beforeEach((to) => {
   const user = useAuthStore().user
-  if (privateSite && to.path === '/register') return user ? '/' : '/login'
-  if (!user && (to.meta.auth || (privateSite && to.path !== '/login'))) {
+  if (!user && (to.meta.auth || (privateSite && !['/login', '/register'].includes(to.path)))) {
     return { path: '/login', query: { next: to.fullPath } }
   }
   if (to.meta.admin && user?.role !== 'admin') return '/forbidden'

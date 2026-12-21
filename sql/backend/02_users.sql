@@ -4,6 +4,7 @@ USE shiyin;
 -- 写入过程独立管理事务，请勿在已有事务中调用。
 DELIMITER $$
 
+-- 用户注册
 CREATE PROCEDURE sp_register_user(IN p_name VARCHAR(7), IN p_email VARCHAR(50), IN p_hash VARCHAR(255), IN p_nickname VARCHAR(50))
 BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -12,26 +13,33 @@ BEGIN
         RESIGNAL;
     END;
     START TRANSACTION;
+    -- 用户名不能为空
     IF p_name IS NULL OR CHAR_LENGTH(TRIM(p_name))=0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='name不能为空';
     END IF;
+    -- 邮箱不能为空
     IF p_email IS NULL OR CHAR_LENGTH(TRIM(p_email))=0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='email不能为空';
     END IF;
+    -- 密码哈希不能为空
     IF p_hash IS NULL OR CHAR_LENGTH(TRIM(p_hash))=0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='hash不能为空';
     END IF;
+    -- 填入信息，默认为“普通用户”权限
     INSERT INTO users(user_name,user_email,user_password_hash,user_nickname,user_role)
     VALUES(p_name,p_email,p_hash,p_nickname,'user');
     SELECT LAST_INSERT_ID() AS user_id;
     COMMIT;
 END$$
 
+-- 登录信息查询
 CREATE PROCEDURE sp_get_login_user(IN p_name VARCHAR(7))
 BEGIN
+    -- 按照用户名查找出id,name,password_hash和user_role
     SELECT user_id,user_name,user_password_hash,user_role FROM users WHERE user_name=p_name;
 END$$
 
+-- 修改个人资料
 CREATE PROCEDURE sp_edit_user_profile(IN p_actor INT, IN p_nickname VARCHAR(50), IN p_bio TEXT)
 BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -48,6 +56,7 @@ BEGIN
     COMMIT;
 END$$
 
+-- 注销账号
 CREATE PROCEDURE sp_delete_my_account(IN p_actor INT)
 BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -59,11 +68,13 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM users WHERE user_id=p_actor) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='用户不存在';
     END IF;
+    -- 级联删除
     DELETE FROM users WHERE user_id=p_actor;
     SELECT ROW_COUNT() AS affected_rows;
     COMMIT;
 END$$
 
+-- 管理员权限赋权
 CREATE PROCEDURE sp_grant_admin(IN p_actor INT, IN p_target INT)
 BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION

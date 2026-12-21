@@ -327,6 +327,22 @@ test('公开曲库可组合筛选，歌手和专辑页按编号展示关联曲�
   await expect(page.locator('[data-track-id="1"]')).toBeVisible()
 })
 
+test('发现音乐在返回时保留歌单和曲目列表', async ({ page }) => {
+  await page.goto('/')
+  const shelf = page.locator('.discover-shelf')
+  const cards = shelf.locator('.playlist-card')
+  await expect(cards.first()).toBeVisible()
+  await expect(page.locator('.discover-library .track-row').first()).toBeVisible()
+  await shelf.evaluate((element) => { element.setAttribute('data-visited', 'true') })
+  await cards.first().locator('.playlist-cover').click()
+  await expect(page).toHaveURL(/\/playlists\/\d+$/)
+  await page.getByRole('link', { name: '发现音乐', exact: true }).click()
+  await expect(shelf).toHaveAttribute('data-visited', 'true')
+  await expect(cards.first()).toBeVisible()
+  await expect(page.locator('.discover-library .track-row').first()).toBeVisible()
+  await expect(shelf.getByRole('heading', { name: '挑一首听' })).toHaveCount(0)
+})
+
 test('播放器只恢复上一首和进度，并保持暂停', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '播放 云层之间', exact: true }).click()

@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from './stores/auth'
 import { useUiStore } from './stores/ui'
 import { useActions } from './composables/useActions'
-import { api, isMock, privateSite } from './api'
+import { api, isMock } from './api'
 import AppIcon from './components/AppIcon.vue'
 import GlobalPlayer from './components/GlobalPlayer.vue'
 import GlobalDialogs from './components/GlobalDialogs.vue'
@@ -142,10 +142,16 @@ async function reset() {
               ><span>{{ auth.user.nickname || auth.user.username }}</span></RouterLink
             ><button class="icon-button logout-button" aria-label="退出登录" @click="logout">
               <AppIcon name="LogOut" :size="17" /></button></template
-          ><RouterLink v-else to="/login" class="button primary login-link">{{ privateSite ? '登录' : '登录 / 注册' }}</RouterLink>
+          ><RouterLink v-else to="/login" class="button primary login-link">登录 / 注册</RouterLink>
         </div>
       </header>
-      <main id="main-content" class="page-content"><RouterView /></main>
+      <main id="main-content" class="page-content">
+        <RouterView v-slot="{ Component }">
+          <KeepAlive :key="auth.user?.id ?? 0" include="HomeView">
+            <component :is="Component" />
+          </KeepAlive>
+        </RouterView>
+      </main>
       <div class="page-footer">SHIYIN MUSIC <span>音乐分享与歌单管理系统</span></div>
     </div>
     <GlobalPlayer /><GlobalDialogs />

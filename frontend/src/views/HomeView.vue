@@ -3,16 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { useResource } from '../composables/useResource'
-import { usePlayerStore } from '../stores/player'
 import type { TrackQuery } from '../types'
-import CoverArt from '../components/CoverArt.vue'
-import { trackCover } from '../lib/format'
 import AppIcon from '../components/AppIcon.vue'
 import TrackList from '../components/TrackList.vue'
 import PlaylistCard from '../components/PlaylistCard.vue'
 import ResourceState from '../components/ResourceState.vue'
+defineOptions({ name: 'HomeView' })
+
 const route = useRoute(),
-  player = usePlayerStore(),
   tags = ref<number[]>([]),
   album = ref<number>(),
   sort = ref<NonNullable<TrackQuery['sort']>>('newest'),
@@ -32,7 +30,9 @@ watch(artist, (value) => {
   }, 250)
 })
 onBeforeUnmount(() => clearTimeout(artistTimer))
-const keyword = computed(() => String(route.query.q || ''))
+const keyword = computed<string>((previous) =>
+  route.path === '/' ? String(route.query.q || '') : previous ?? '',
+)
 watch(
   [keyword, tags, album, sort, debouncedArtist],
   () => {
@@ -74,26 +74,20 @@ function toggleTag(id: number) {
   </section>
   <section v-if="!keyword" class="discover-shelf">
     <div class="section-heading">
-      <h2>{{ lists.data.value?.length ? '热门公开歌单' : '挑一首听' }}</h2>
+      <h2>热门公开歌单</h2>
       <RouterLink to="/playlists" class="text-button">全部歌单<AppIcon name="ChevronRight" :size="15" /></RouterLink>
     </div>
-    <div v-if="lists.data.value?.length" class="discover-cards" :class="{ 'three-cards': lists.data.value.length === 3 }">
+    <div v-if="lists.data.value?.length" class="discover-cards">
       <PlaylistCard v-for="list in lists.data.value" :key="list.id" :playlist="list" />
     </div>
-    <div v-else-if="tracks.data.value?.items.length" class="discover-cards">
-      <article v-for="track in tracks.data.value.items.slice(0, 4)" :key="track.id" class="track-tile">
-        <button class="track-tile-cover" :aria-label="`试听 ${track.title}`" :disabled="player.loading"
-          @click="player.play(track, tracks.data.value!.items)">
-          <CoverArt :variant="track.artwork" :seed="trackCover(track)" :src="track.coverUrl" />
-          <span class="tile-play"><AppIcon name="Play" :size="20" /></span>
-        </button>
-        <RouterLink :to="`/tracks/${track.id}`" class="truncate">{{ track.title }}</RouterLink>
-        <small class="truncate">{{ track.artists.map(({ name }) => name).join(' / ') || '未填写歌手' }}</small>
-      </article>
+    <div v-else-if="lists.loading.value" class="discover-cards" role="status" aria-label="正在加载歌单">
+      <div v-for="card in 4" :key="card" class="placeholder-card" aria-hidden="true">
+        <div class="placeholder-cover" />
+        <div class="placeholder-line" />
+        <div class="placeholder-line short" />
+      </div>
     </div>
-    <ResourceState v-else :loading="lists.loading.value || tracks.loading.value" :error="lists.error.value" empty message="曲库还没有公开音乐" @retry="lists.load">
-      <template #empty-action><RouterLink to="/upload" class="button secondary">上传音乐</RouterLink></template>
-    </ResourceState>
+    <ResourceState v-else :error="lists.error.value" empty message="暂无公开歌单" @retry="lists.load" />
   </section>
   <section class="discover-library">
     <div class="music-section">
@@ -136,8 +130,13 @@ function toggleTag(id: number) {
         <button type="button" class="text-button" @click="clearFilters">重置筛选和排序</button>
         <small>曲目须匹配全部选中的标签。搜索支持 % 和 _ 通配符。</small>
       </form>
+      <div v-if="tracks.loading.value" class="library-placeholder" role="status" aria-label="正在加载曲目">
+        <div v-for="row in 6" :key="row" class="placeholder-track" aria-hidden="true">
+          <span /><span />
+        </div>
+      </div>
       <ResourceState
-        :loading="tracks.loading.value"
+        v-else
         :error="tracks.error.value"
         :empty="!tracks.data.value?.items.length"
         message="没有找到匹配的音乐"
@@ -187,7 +186,11 @@ function toggleTag(id: number) {
   align-items: start;
   gap: clamp(12px, 2vw, 24px);
 }
-.discover-cards.three-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.placeholder-cover { aspect-ratio: 1; border-radius: 14px; background: var(--surface-subtle); }
+.placeholder-cover + .placeholder-line { margin-top: 14px; }
+.placeholder-card { padding-bottom: 14px; }
+.placeholder-line { height: 14px; width: 68%; margin-top: 10px; border-radius: 5px; background: var(--surface-subtle); }
+.placeholder-line.short { height: 10px; width: 42%; margin-top: 6px; }
 .discover-cards :deep(.playlist-card) {
   min-width: 0;
   padding: 0;
@@ -195,39 +198,28 @@ function toggleTag(id: number) {
   background: transparent;
   box-shadow: none;
 }
-.discover-cards :deep(.playlist-copy) { padding: 10px 0 0; }
+.discover-cards :deep(.playlist-copy) { padding: 10px 0 0; min-height: 58px; }
 .discover-cards :deep(.playlist-copy p) { display: none; }
-.discover-cards :deep(.playlist-meta) { flex-wrap: wrap; gap: 4px 9px; margin-top: 6px; }
+.discover-cards :deep(.playlist-meta) { flex-wrap: nowrap; gap: 4px 9px; margin-top: 6px; white-space: nowrap; }
 .discover-cards :deep(.favorite-button) { top: 8px; right: 8px; bottom: auto; background: var(--surface); }
-.discover-cards :deep(.playlist-cover),
-.track-tile-cover {
+.discover-cards :deep(.playlist-cover) {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
   border-radius: 14px;
   overflow: hidden;
+  background: var(--surface-subtle);
 }
-.discover-cards :deep(.playlist-cover .cover-art),
-.track-tile-cover .cover-art { display: block; width: 100%; height: 100%; }
-.track-tile { min-width: 0; display: grid; gap: 5px; }
-.track-tile > a { margin-top: 5px; font-size: var(--music-title-size); font-weight: 500; }
-.track-tile small { color: var(--muted); font-size: var(--music-meta-size); }
-.track-tile-cover { position: relative; display: block; padding: 0; border: 0; }
-.tile-play {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: #101624;
-  color: white;
-}
+.discover-cards :deep(.playlist-cover .cover-art) { display: block; width: 100%; height: 100%; }
 .discover-library { padding-top: 18px; border-top: 1px solid var(--border); }
 .discover-library :deep(.track-row) { min-height: 58px; padding-block: 6px; }
+.library-placeholder { padding-top: 32px; }
+.placeholder-track { display: flex; align-items: center; gap: 12px; height: 60px; padding-inline-start: 42px; }
+.placeholder-track span { display: block; background: var(--surface-subtle); border-radius: 7px; }
+.placeholder-track span:first-child { width: 42px; height: 42px; }
+.placeholder-track span:last-child { width: min(33%, 180px); height: 14px; }
 @media (max-width: 680px) {
-  .discover-cards, .discover-cards.three-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .discover-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .discover-cards :deep(.playlist-meta > span:first-child) { display: none; }
 }
 </style>

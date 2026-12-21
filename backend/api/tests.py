@@ -11,16 +11,33 @@ from common.sql_scripts import split_install_script
 
 class ApiFoundationTests(SimpleTestCase):
     @override_settings(SHIYIN_PRIVATE_SITE=True)
-    def test_private_site_protects_catalog_and_audio_and_disables_registration(self):
+    def test_private_site_protects_catalog_and_audio(self):
         for path in ("/tracks", "/tracks/1/audio", "/albums", "/playlists/hot", "/me"):
             with self.subTest(path=path):
                 response = self.client.get("/api/v1" + path)
                 self.assertEqual(response.status_code, 401)
                 self.assertEqual(response.json()["code"], "AUTH_REQUIRED")
-        registration = self.client.post("/api/v1/auth/register")
-        self.assertEqual(registration.status_code, 403)
-        self.assertEqual(registration.json()["code"], "PERMISSION_DENIED")
         self.assertEqual(self.client.get("/api/v1/auth/csrf").status_code, 200)
+
+    @override_settings(SHIYIN_PRIVATE_SITE=True)
+    def test_registration_is_open_and_does_not_create_a_session(self):
+        payload = {"username": "member", "email": "member@example.test", "password": "example-pass"}
+        url = "/api/v1/auth/register"
+
+        def post(body):
+            return self.client.post(url, body, content_type="application/json")
+
+        with (
+            patch("api.accounts.services.register_user", return_value={}) as register,
+            patch("api.accounts.services.serialize_user", return_value={"role": "user"}),
+        ):
+            self.assertEqual(post(payload).status_code, 201)
+            register.assert_called_once_with("member", "member@example.test", "example-pass", None)
+        self.assertEqual(self.client.get("/api/v1/tracks").status_code, 401)
+        response = Client(enforce_csrf_checks=True).post(
+            url, payload, content_type="application/json"
+        )
+        self.assertEqual(response.json()["code"], "CSRF_FAILED")
 
     def test_health_works_without_database_access(self):
         response = self.client.get("/api/v1/health")
